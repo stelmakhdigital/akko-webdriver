@@ -68,6 +68,15 @@
 - udev-правило `/etc/udev/rules.d/99-akko-v5-tmr.rules` для 38ee:0001 установлено (hidraw 0666, группа plugdev); ре-enumerate без перетыкания: `echo 3-13 | sudo tee /sys/bus/usb/drivers/usb/{unbind,bind}`.
 - Дампы дескрипторов: research/hid_desc_raw.txt, akko_fp.txt.
 
+## Этап 1 сделан (2026-12-21)
+- Стек: pnpm + vite6 + vitest3 + typescript-eslint8; node22. `pnpm test/lint/build` все =0.
+- `src/protocol/{commands,checksum,transport,client}.ts`, `src/device/mock.ts`, `src/types/webhid.d.ts`.
+- Тесты (tests/) грузят research/captures/*.hex как fixtures; MockTransport проигрывает их.
+- ВАЖНО (подтверждено captures): GET-ответ эхо-кастоманда d[0]; короткий ответ несёт ЧКЗ в d[7],
+  НО LEDPARAM/MAGNETISM_BY_ARR — нет (там данные). Проверять ЧКЗ ответа только на известных лэйаутах.
+- WebHID не проверен вживую в браузере (нет GUI-хрома на сервере) — проверить на этапе 2 (receiveReport/getFeatureReport).
+- scripts/probe.py: read-only CLI (udev-правило уже стоит).
+
 ## Следующие шаги
 - [x] Этап 0 ядро: транспорт+идентификация подтверждены, команда tables 133 (research/PROTOCOL.md)
 - [ ] Read-only дампы GET_* (profile 0x82, keymatrix 0x89, key-magnetism 0x9D, magnetism_by_arr 0xE5)

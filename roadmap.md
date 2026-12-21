@@ -21,9 +21,12 @@ firmware update. Дизайн — тёмный дашборд (Wooting Hub-ст�
 - [ ] Реверс per-key RT упаковки (0x65/0x1B, поля travel/liftTravel/firePress/fireLift/deadZone)
 
 ## Этап 1 — Библиотека протокола (TS)
-- [ ] `src/protocol`: пакеты/чексуммы/стриминг, тесты на capture-векторах (vitest)
-- [ ] `src/transport`: WebHID + mock-девайс (проверка UI без железа)
-- Проверка этапа: pnpm test / lint / build
+- [x] `src/protocol`: checksum (BIT7/8), client (retry), GET-команды; 8 тестов vitest на реальных captures
+- [x] `src/transport`: WebHID-реализация + `MockTransport` (проигрывает captures)
+- [x] `scripts/probe.py` — read-only CLI-проверка железа (живые байты == captures == тесты)
+- [x] `index.html`+`src/main.ts` — страница подключения (затравка UI этапа 2)
+- Проверка: pnpm test=0 lint=0 build=0
+- [ ] (на этапе 2) SET-команды: keymap/RT/lighting — по одной, с проверкой на железе
 
 ## Этап 2 — Фичи в UI
 - [ ] Подключение + device info (fw version, battery, режим)

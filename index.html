@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Akko 5075 V5 TMR — конфигурация</title>
+    <style>
+      :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+      body { margin: 0; background: #0b0b10; color: #e7e7ee; min-height: 100vh; display: grid; place-items: center; }
+      button { font: inherit; padding: .7rem 1.4rem; border-radius: 10px; border: 1px solid #2c2c38; background: #16161f; color: inherit; cursor: pointer; }
+      button:hover { border-color: #5b4a96; }
+      pre { background: #12121a; padding: 1rem; border-radius: 10px; }
+    </style>
+  </head>
+  <body>
+    <main style="max-width:520px">
+      <h1>Akko 5075 V5 TMR</h1>
+      <p id="status">Нажми «Подключить» и выбери устройство в диалоге браузера.</p>
+      <button id="connect">Подключить</button>
+      <pre id="info" hidden></pre>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

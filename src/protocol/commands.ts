@@ -1,0 +1,53 @@
+// Rongyuan RY5088 HID command opcodes (extracted from official web-driver,
+// research/webdrivers/ry/main.pretty.js). GET = SET | 0x80 for most.
+export const CMD = {
+  SET_RESERT: 0x02,
+  SET_PROFILE: 0x05,
+  SET_KBOPTION: 0x06,
+  SET_LEDPARAM: 0x07,
+  SET_SLEDPARAM: 0x08,
+  SET_KEYMATRIX: 0x09,
+  SET_KEYENABLE: 0x0a,
+  SET_MACRO: 0x0b,
+  SET_FN: 0x10,
+  SET_DEBOUNCE: 0x11,
+  SET_SLEEPTIME: 0x12,
+  SET_MAGNETISM_MODE: 0x1a,
+  SET_MAGNETISM_REPOR: 0x1b,
+  SET_MAGNETISM_CAL: 0x1c,
+  SET_KEY_MAGNETISM_MODE: 0x1d,
+  SET_MAGNETISM_CALMAX: 0x1e,
+  SET_MAGNETISM_FAST: 0x1f,
+  SET_MAGNETISM_BY_ARR: 0x65,
+
+  GET_REV: 0x80,
+  GET_BATTERY: 0x83,
+  GET_PROFILE: 0x85,
+  GET_KBOPTION: 0x86,
+  GET_LEDPARAM: 0x87,
+  GET_SLEDPARAM: 0x88,
+  GET_KEYMATRIX: 0x89,
+  GET_KEYENABLE: 0x8a,
+  GET_MACRO: 0x8b,
+  GET_INFOR: 0x8f,
+  GET_FN: 0x90,
+  GET_DEBOUNCE: 0x91,
+  GET_SLEEPTIME: 0x92,
+  GET_MAGNETISM_CAL: 0x9c,
+  GET_KEY_MAGNETISM_MODE: 0x9d,
+  GET_MAGNETISM_CALMAX: 0x9e,
+  GET_MAGNETISM_FAST: 0x9f,
+  GET_MAGNETISM_BY_ARR: 0xe5,
+} as const
+
+export type Cmd = (typeof CMD)[keyof typeof CMD]
+
+export const Checksum = { BIT7: 0, BIT8: 1, NONE: 2 } as const
+export type Checksum = (typeof Checksum)[keyof typeof Checksum]
+
+// USB identity (confirmed live 2026-12-21).
+export const USB = {
+  vendorId: 0x38ee,
+  productId: 0x0001,
+  usagePage: 0xff00, // vendor-defined config collection (interface 2 / hidraw2)
+} as const
