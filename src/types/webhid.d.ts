@@ -8,7 +8,7 @@ interface HIDDeviceCollection {
   readonly usagePage: number
   readonly usage: number
   readonly reportIds: readonly number[]
-  readonly reportInfos: readonly HIDReportInfo[]
+  readonly reportInfos?: readonly HIDReportInfo[]
 }
 interface HIDDevice extends EventTarget {
   readonly vendorId: number

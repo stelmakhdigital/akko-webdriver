@@ -87,3 +87,29 @@ describe('WebHid transport (descriptor-verified selection)', () => {
     await t.close()
   })
 })
+
+describe('transport without reportInfos (older Chromium builds)', () => {
+  it('falls back to the ID-less vendor collection (usage 0x02)', async () => {
+    const dev = {
+      vendorId: 0x38ee,
+      productId: 0x0001,
+      opened: false,
+      collections: [
+        { usagePage: 0x01, usage: 0x06, reportIds: [1] },
+        { usagePage: 0xffff, usage: 0x01, reportIds: [5] },
+        { usagePage: 0xffff, usage: 0x02, reportIds: [] },
+      ],
+      open() { return Promise.resolve() },
+      async close() {},
+      async sendFeatureReport() {},
+      async getFeatureReport() {
+        const b = new Uint8Array(64).fill(0x14)
+        return new DataView(b.buffer)
+      },
+    } as unknown as HIDDevice
+    const t = await WebHidTransport.fromDevice(dev)
+    expect(t).toBeTruthy()
+    const r = await (t as unknown as { readFeature(): Promise<Uint8Array> }).readFeature()
+    expect(r[0]).toBe(0x14)
+  })
+})

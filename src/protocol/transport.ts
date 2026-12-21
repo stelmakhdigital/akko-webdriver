@@ -19,14 +19,22 @@ export const AKKO_FILTERS: HIDDeviceFilter[] = [
   { vendorId: 0x3151, productId: 0x5030 },
 ]
 
-/** The vendor feature collection: usagePage 0xFFFF, usage 0x02, 64B feature. */
+/** The vendor feature collection: usagePage 0xFFFF (+ usage 0x02, 64B feature).
+ *  Some Chromium builds don't expose `reportInfos` — fall back to the ID-less
+ *  vendor collection (our feature iface has NO report ID; the other vendor
+ *  iface uses ID 5). */
 export function pickVendorCollection(
   dev: HIDDevice,
 ): HIDDeviceCollection | undefined {
-  return dev.collections.find(
-    (c) =>
-      c.usagePage === 0xffff &&
-      c.reportInfos.some((r) => r.type === 'feature' && r.reportSize >= 64),
+  const infos = (c: HIDDeviceCollection) => c.reportInfos ?? []
+  const vendor = dev.collections.filter((c) => c.usagePage === 0xffff)
+  return (
+    vendor.find((c) =>
+      infos(c).some((r) => r.type === 'feature' && r.reportSize >= 64),
+    ) ??
+    vendor.find((c) => (c.reportIds?.[0] ?? 0) === 0 && c.usage === 0x02) ??
+    vendor.find((c) => (c.reportIds?.[0] ?? 0) === 0) ??
+    vendor[0]
   )
 }
 
@@ -71,7 +79,9 @@ export class WebHidTransport implements FeatureTransport {
       throw new Error(
         `no 0xFFFF feature collection on ${dev.vendorId
           .toString(16)
-         }:${dev.productId.toString(16)} — picked wrong interface?`,
+         }:${dev.productId.toString(16)} [${dev.collections
+          .map((c) => c.usagePage.toString(16) + ':' + c.usage.toString(16))
+          .join(' ')}]`,
       )
     if (!dev.opened) await dev.open()
     return new WebHidTransport(dev, coll)
@@ -84,7 +94,7 @@ export class WebHidTransport implements FeatureTransport {
   }
 
   private reportSize(): number {
-    const f = this.coll.reportInfos.find(
+    const f = (this.coll.reportInfos ?? []).find(
       (r) => r.type === 'feature' && r.reportSize >= 64,
     )
     return f?.reportSize ?? 64
