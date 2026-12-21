@@ -84,10 +84,35 @@
   НЕ раскрыт; для keymap-редактора выяснять на этапе 2 (SET+diff-read), НЕ заявлять рабочим.
 - Запись (SET 0x65) НЕ реализована: layout в ry/main.pretty.js ~402279, разобрать до первой записи.
 
+## Этап 1.2: магнитные per-key WRITE + версия (2026-12-22)
+- ВЕРСИЯ РАСКРЫТА из official кода (295b1b1f.js get磁轴行程步进倍数 + getUSBVersion):
+  fwVersion = d[7] | d[8]<<8 GET_INFOR = 1298 у нашей; шаг-множитель: <768→10, 768..1279→100,
+  ≥1280→200 → wire-единица = 1/множитель мм. 1298→200→0.005 мм. 400 raw = 2.00 UI × 200.
+  Единица 0.005 ПОДТВЕРЖДЕНА: official-формула + live round-trip (записали 21→прочитали 21→откат 20).
+  src/protocol/client.ts: magnetStepMultiplier/magnetRawToMm/magnetMmToRaw; getInfo.fwVersion.
+- SET_MAGNETISM_BY_ARR 0x65 формат (ПОДТВЕРЖДЁН ЖИВОМ, round-trip 2026-12-22):
+  кадр 64B = [65,param,1,page,last,0,0,CKZ(BIT7)] + 56B u16le×28; byte offset=page*56.
+  WRITE-страница=28 слотов (56B), READ-страница=32 слота (64B) — адресация записи байтовая,
+  write-окна ПЕРЕКРЫВАЮТ read-окна; писать можно только выровненными 28-слотовыми чанками
+  от слота 0 (официалы всегда пишут весь массив с байта 0). last=1 на последнем кадре батча.
+- Поведение deвайса при неверном SET: молча отвергает (storage не меняется), не brick. Опасны
+  только bootloader/OTA (0x7F/0x43/0x30/0x31), не магнитные параметры.
+- ОТЛАДОЧНЫЙ УРОК: после SET deвайс не шлёт ответ; читать GET надо только после drain()
+  буфера (select+чтение до EAGAIN), иначе ловишь устаревшие/эхо ответы (ложные «повреждения»,
+  741=0x02E5 было эхом запроса). Реального повреждения не было.
+- Клиент: AkkoClient.setMagnetismChunk (1 чанк=28 слотов, BIT7) + setMagnetismSlots (diff-write
+  только изменённых чанков) + MagnetismMockTransport (побайтовой эмулятор write/read-семантики).
+  Тесты 15/15; полный откат сверен с RT_TRIGGER_SNAP.json побайтово.
+- Состояние железа = дефолт (RT param2 восстановлен 20 везде). ПЕРЕЗАПУСК клавы не нужен.
+
 ## Следующие шаги
 - [x] Этап 0 ядро: транспорт+идентификация подтверждены, команда tables 133 (research/PROTOCOL.md)
-- [ ] Read-only дампы GET_* (profile 0x82, keymatrix 0x89, key-magnetism 0x9D, magnetism_by_arr 0xE5)
-- [ ] Реверс упаковки per-key RT (0x65/0x1B) по полям travel/liftTravel/firePress/fireLift/deadZone
-- [ ] Этап 1: TS-библиотека протокола (pnpm+vite+vitest, mock-девайс)
+- [x] Read-only дампы GET_* (infor/magnetism/debounce/...) → векторы в research/captures
+- [x] Реверс per-key RT чтение+запись (0xE5/0x65): единица 0.005 (fw1298), round-trip live, откат сверен
+- [x] Этап 1: TS-библиотека (pnpm+vite+vitest, mock+эмулятор) — 15/15, lint=0, build=0
+- [x] Этап 1.2: магнитный WRITE-движок (setMagnetismChunk/Slots) — готов для UI-редактора
+- [ ] Этап 2.1: WebHID-подключение в браузере + device info (fwVersion 1298, battery) — GUI-тест
+- [ ] Этап 2.2: per-key actuation/RT редактор поверх setMagnetismSlots (безопасно: diff+read-back)
+- [ ] Остальное (keymap/macros/lighting/SOCD) — в roadmap.md; keymap 0x89 лэйаут не раскрыт
 - Прочее — в roadmap.md
 

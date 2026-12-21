@@ -18,8 +18,10 @@ firmware update. Дизайн — тёмный дашборд (Wooting Hub-ст�
 - [x] Живой зонд: GET_INFOR→model 3800; чексумма BIT7 подтверждена (capture в research/PROTOCOL.md)
 - [x] research/PROTOCOL.md (транспорт, идентификация, таблица команд 133, чексуммы)
 - [ ] Read-only дампы GET_* (profile/keymatrix/magnetism) → векторы для тестов этапа 1
-- [x] Реверс GET per-key RT: 0xE5 `[cmd,param,1,page]` → u16le×32, единица 0.005мм (live+тесты, 11/11)
-- [ ] Реверс SET_MAGNETISM_BY_ARR (0x65) — разобрать ry-строитель ~402279, первая запись с diff-чтением
+- [x] Реверс GET per-key RT: 0xE5 `[cmd,param,1,page]` → u16le×32, страницы p0..p3 (128 слотов)
+- [x] Версия прошивки decode: fwVersion=d[7]|d[8]<<8=1298 → шаг-множитель 200 → 0.005мм (round-trip live)
+- [x] Реверс SET_MAGNETISM_BY_ARR (0x65): `[65,param,1,page,last,0,0,ckz]+56B u16×28`,
+      запись 28-слотовыми чанками (byte-offset); live round-trip 2026-12-22: write→read→restore == снапшот
 
 ## Этап 1 — Библиотека протокола (TS)
 - [x] `src/protocol`: checksum (BIT7/8), client (retry), GET-команды; 8 тестов vitest на реальных captures
@@ -27,7 +29,9 @@ firmware update. Дизайн — тёмный дашборд (Wooting Hub-ст�
 - [x] `scripts/probe.py` — read-only CLI-проверка железа (живые байты == captures == тесты)
 - [x] `index.html`+`src/main.ts` — страница подключения (затравка UI этапа 2)
 - Проверка: pnpm test=0 lint=0 build=0
-- [ ] (на этапе 2) SET-команды: keymap/RT/lighting — по одной, с проверкой на железе
+- [x] Магнитные SET: `setMagnetismChunk` (28 слотов, BIT7) + `setMagnetismSlots` (diff-write)
+      + `MagnetismMockTransport` (эмулятор побайтовой семантики); тесты 15/15
+- [ ] (на этапе 2) SET-команды: keymap/lighting — по одной, с проверкой на железе
 
 ## Этап 2 — Фичи в UI
 - [x] 2.0 протокол per-key RT (чтение) — фундамент редактора (этап 1.1)
