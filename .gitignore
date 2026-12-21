@@ -1,0 +1,11 @@
+# тяжёлые артефакты реверс-инжиниринга (перекачиваются research/dl_akko.sh)
+research/akko_cloud_v4_win.zip
+research/akko-cloud-v4/
+research/webdrivers/
+research/parts/
+research/*.log
+research/*.status
+research/akko_fp.txt
+node_modules/
+dist/
+*.tsbuildinfo

@@ -1,0 +1,52 @@
+# Roadmap — akko-webdriver
+
+Цель: веб-драйвер (TypeScript + Vite + WebHID, Chromium) для полной конфигурации
+Akko 5075 V5 TMR (id 3800, 0x3151:0x5030, платформа Rongyuan RY5088/RY1049):
+per-key actuation/RT, SOCD, keymap/слои, макросы, подсветка, системные настройки,
+firmware update. Дизайн — тёмный дашборд (Wooting Hub-стиль) с живой SVG-клавиатурой.
+Деплой на Pages. Разработка — на ноутбуке с клавиатурой.
+
+## Этап 0 — Разведка протокола
+- [x] Понимание задачи: scope (паритет с Akko Cloud v4 + FW), стек, дизайн, доставка
+- [x] Собраны официальные стеки: hubx/AULA (530 JS), rongyuan (бандлы MonsGeek/Akko)
+- [x] Распакован Akko Cloud v4 372.2.35 (research/akko-cloud-v4, JS без обфускации)
+- [x] Твоя модель в базе: `ry5088_akko_5075_us_tmr_3m_8k_8k_ry1049es`, vid 0x3151 pid 0x5030,
+      magnetism, 4 слоя, ход 0.1–3.3 мм шаг 0.001, свитчи/knob
+- [x] Выяснено: протокол в Rust-менеджере (grpc-web SendMsg), не в JS приложения
+- [x] WebIOT-нитка: web-драйверы Rongyuan говорят с локальным хелпером grpc-web :3814; протокол ЦЕЛИКОМ в JS бандле (helper=транспорт)
+- [x] Отпечаток железа (на сервере): 38ee:0001, 3 HID-интерфейса, config=hidraw2 (feature 64B без ID), udev-правило установлено
+- [x] Живой зонд: GET_INFOR→model 3800; чексумма BIT7 подтверждена (capture в research/PROTOCOL.md)
+- [x] research/PROTOCOL.md (транспорт, идентификация, таблица команд 133, чексуммы)
+- [ ] Read-only дампы GET_* (profile/keymatrix/magnetism) → векторы для тестов этапа 1
+- [ ] Реверс per-key RT упаковки (0x65/0x1B, поля travel/liftTravel/firePress/fireLift/deadZone)
+
+## Этап 1 — Библиотека протокола (TS)
+- [ ] `src/protocol`: пакеты/чексуммы/стриминг, тесты на capture-векторах (vitest)
+- [ ] `src/transport`: WebHID + mock-девайс (проверка UI без железа)
+- Проверка этапа: pnpm test / lint / build
+
+## Этап 2 — Фичи в UI
+- [ ] Подключение + device info (fw version, battery, режим)
+- [ ] Per-key actuation / RT (live-визуализация хода) + профили
+- [ ] SOCD /Advanced key settings
+- [ ] Keymap + слои (+ knob)
+- [ ] Макросы
+- [ ] Подсветка (per-key RGB, эффекты)
+- [ ] Системные настройки (polling rate, sleep, win-lock...)
+- Проверка: тесты на mock + ручная на железе
+
+## Этап 3 — Firmware update
+- [ ] Найти OTA-эндпоинты/формат пакетов (asar-аналог: dist/js + helper'ы)
+- [ ] Показ версии, дабл-подтверждения, прогресс, recovery-путь
+- Гейт: не писать flash-код без подтверждённого формата пакетов
+
+## Этап 4 — Дизайн и доставка
+- [ ] Дизайн-токены, темы, пустые/ошибочные состояния, адаптив
+- [ ] udev-правило + README (Linux/Chrome)
+- [ ] CI + деплой на Pages, лицензия, дисклеймер
+
+## Риск-лист
+- Протокол зашит в Rust-бинарь → зависимость от live-захвата (главный риск, снимается usbmon)
+- OTA может требовать сервер Akko / подписанные пакеты
+- BT из WebHID недоступен → конфиг wired/2.4G
+- Публичный деплой: ответственность за чужие клавиатуры (бэкап конфига, дисклеймер)

@@ -1,0 +1,77 @@
+# PROJECT_MEMORY — akko-webdriver
+
+Веб-драйвер (WebHID) для конфигурирования клавиатуры **Akko 5075 V5 TMR**
+(магнитные TMR-переключатели, RT 0.005 мм, 8K polling, wired/2.4G/BT tri-mode).
+Референс по духу: https://github.com/Ifty-Rahman/akko-cloud (чистый HTML/JS, WebHID, Cloudflare Pages).
+
+## Цель
+Полноценная веб-конфигурация клавиатуры: keymap, RT/actuation per-key, SOCD,
+макросы, подсветка, системные настройки — из браузера (Chromium, WebHID), без установки софта.
+
+## Ключевые факты (проверено в вебе, 2026-12)
+- Официальный софт для 5075 V5 TMR: **Akko Cloud Driver v4** (Win/macOS, v372.2.35;
+  в списке поддерживаемых прямо указан «5075 V5 TMR/HE»). Также «Akko Hub» v5.32 (Win) — тоже 5075 V5.
+- Официальные **веб-драйверы Akko уже существуют** (платформа ODM, их можно читать как источник протокола):
+  - https://demo.hubx.pro/keyboard/ — **TAC75 HE (магнитная!) Web Driver** — самый близкий аналог нашей задачи;
+  - https://akko.rongyuan.tech/akko_web_driver/index.html — web app для старых Akko;
+  - https://monsgeek.rongyuan.tech/ — MonsGeek (тот же ODM);
+  - https://driver.akkogear.com/#/ — мыши Dash.
+- Мануал 5075 V5 HE/TMR (картинки, текст не извлекается): https://file.akkogear.com/5075_V5_HE_TMR.pdf
+- 5087 V5 HE TMR мануал: https://file.akkogear.com/5087V5_HE_TMR_User_Manual.pdf
+- Спецификация: https://baike.baidu.com/en/item/AKKO_5075_V5_TMR... — wired single-8K и tri-mode (BT, 2.4G, 10000 мАч) версии; скан 128 кГц; RT шаг 0.005 мм; свитчи Kaihua Aurora / Prism.
+- akko-cloud (референс-репо): протокол PC75B — feature reports 64 байт, команды 0x04–0x92, handshake 0x8F GET_INFOR, отдельный handshake для 2.4G-приёмника (FD/FB/FC). Docs: docs/PROTOCOL.md.
+- WebHID: только Chromium-браузеры; на Linux нужны udev-правила (у пользователя archlinux).
+- Клавиатура сейчас НЕ подключена к машине (lsusb пуст по ней) — RE протокола требует физического подключения.
+- **ТОПОЛОГИЯ**: pi-сессия на сервере arkalaust; клавиатура физически в воткнута в ноутбуке пользователя.
+  Все операции с железом (lsusb, usbhid-dump, usbmon, тесты WebHID в браузере) — на ноутбуке; dev/сборка — на сервере.
+  Скрипт съёма отпечатка: research/fingerprint.sh (запускать на ноутбуке).
+
+## Решения (подтверждаются пользователем)
+- Железо: **tri-mode** версия, готов подключать по USB-кабелю для RE и проверки.
+- Scope v1: **полный паритет с Akko Cloud v4, включая firmware update** (FW — последним этапом, двойные подтверждения в UI).
+- Стек: **TypeScript + Vite, без UI-фреймворка**; тесты vitest; WebHID (Chromium, localhost/https).
+- Дизайн: **тёмный геймерский дашборд в духе Wooting Hub**; SVG-модель клавиатуры с живым per-key ходом/точкой срабатывания — центр интерфейса; дизайн-токены.
+- Доставка: сразу с **деплоем на GitHub/Cloudflare Pages** (CI, публичный https-URL).
+- Платформа пользователя: Linux (arch) — документированный udev-файл (референс akko-cloud `70-akko-keyboard.rules`).
+
+## Стратегия RE протокола (по убыванию отдачи)
+1. Разобрать JS-бандлы официальных веб-драйверов ODM: demo.hubx.pro/keyboard (TAC75 HE — магнитная!), akko.rongyuan.tech, monsgeek.rongyuan.tech.
+2. Распаковать Akko Cloud v4 (Electron, asar): Akko_Cloud_v4_setup_372.2.35_WIN20260920.zip — строк протокола достаточно, бинарь не запускаем; нужен для OTA.
+3. Живая клавиатура кабелем: VID:PID, HID-дескрипторы (hidrdump), usbmon-сниффинг трафика официального веб-драйвера из Chrome.
+4. Прогнать официальный веб-драйвер (hubx/rongyuan) против своей клавиатуры — если видит 5075 V5 TMR, протокол почти гарантированно общий.
+
+## Риски
+- Протокол TMR не опубликован; JS может быть обфусцирован → запасной путь usbmon-сниффинг.
+- Firmware OTA может требовать сервер Akko (эндпоинты из asar/трафика); риск кирпича → двойное подтверждение, показ версии, recovery.
+- BT из WebHID скорее всего недоступен → конфигурация только wired/2.4G (у PC75B для 2.4G отдельный handshake приёмника FD/FB/FC).
+- Публичный деплой = ответственность перед другими владельцами (лицензия, дисклеймер, бэкап конфига перед записью).
+
+- **Akko Cloud v4 распакован и лежит в research/akko-cloud-v4/app** (из win-инсталлятора 372.2.35, NSIS→app-32.7z, resources/app БЕЗ asar — читаемый JS).
+- Архитектура официального софта: Electron (React) + нативный Rust-менеджер HID (`iot_manager/iot_manager_rs.exe`, `common_hid_rs.exe`), связь через grpc-web protobuf (`proto.driver.SendMsg{devicepath,msg(b64),checksumtype}`).
+- **Твоя модель в базе устройств**: `name:"ry5088_akko_5075_us_tmr_3m_8k_8k_ry1049es"`, **id 3800, vid 0x3151, pid 0x5030**, magnetism:true, layer:4 (fnSysLayer win:2,mac:2), ход 0.1–3.3 мм шаг 0.001, knob (громкость), свитчи:极光/星芒/星引力/星耀/冠泰(赤曜)/棱镜/механика.
+- Платформа — **Rongyuan RY5088/RY1049** (тот же вендор чипа, что у MonsGeek/akko.rongyuan.tech, не AULA/hubx!). variants: us/uk tmr, v5 he (не-TMR) и др.
+- Файлы: прошивки/OTA ищутся в dist/js (150 МБ чанков, index.291e3a00.js — главная база девайсов).
+
+- **Протокол НЕ в JS-слое приложения**: JS шлёт `proto.driver.SendMsg{devicepath, msg(base64), checksumtype, dangledevtype}` по grpc-web на локальный Rust-менеджер (`iot_manager/common_hid_rs.exe`, `iot_manager_rs.exe`) — он и пишет байты в HID.
+  В `APPVersion.json` есть `WebIOTVersion/WebIotManagerVersion` → веб-версии страниц Akko скачивают/поднимают **локальный helper** (web-страница 2 KB = загрузчик). Значит официальный протокол живёт в Rust-бинаре и/или виден на шине HID.
+  => Источники протокола, по надёжности: (1) live-захват usbmon при работе официального софта/веб-драйвера на ноутбуке; (2) разбор `common_hid_rs.exe` (strings/RE); (3) разбор JS-обёрток команд (команды и их поля видны в dist/js: liftTravel, triggerMode и т.п.).
+- **РЕШЕНИЕ (обновлено): разработка на сервере arkalaust** — пользователь подключил клавиатуру сюда; hidraw доступны (udev 99-akko-v5-tmr.rules), usbmon загружен. Ноутбук не нужен, пока клавиатура тут.
+- **ЖИВОЙ ЗОНД ПРОЙДЕН (2026-12-21)**: GET_INFOR 0x8F через hidraw2 → ответ с **model id 3800** (0xED8). Транспорт: SET=ioctl HIDIOCSFEATURE 64B без ID; GET=HIDIOCGFEATURE **65B** (64 → EOVERFLOW). Чексумма BIT7 подтверждена.
+- Перенос: в git — только код/доки (research/ тяжёлый: 153 МБ app + 167 МБ загрузка, в .gitignore); на ноутбуке `dl_akko.sh` скачает инсталлятор сам, `fingerprint.sh` снимет отпечаток.
+- Незакрытая нитка: grep 'WebIOT' в dist/js/index.291e3a00.js (прерван) — узнать URL/имена web-helper'ов и localhost-порт gRPC.
+
+- **ЖЕЛЕЗО НАЙДЕНА И ОПИСАНА (сервер, wired, режим W)**: VID:PID **38ee:0001** ("Akko Keyboard", USB HS 480M, 496mA), 3 HID-интерфейса:
+  - if0/hidraw0 — boot keyboard (стандартный);
+  - if1/hidraw1 — consumer/мышь + вендорный **input report ID 0x05, 31 байт** (usage page 0xFFFF usage 0x01) — вероятно live-ход клавиш;
+  - if2/hidraw2 — **config-канал: usage page 0xFFFF usage 0x02, FEATURE report без ID, ровно 64 байта** — формат протокола Akko Cloud.
+- **VID 0x38EE = Rongyuan RY5088-платформа** (в базе 14574 = 0x38EE); у множества моделей `pid:1` — **идентификация модели идёт не по USB PID, а по внутреннему `id` (твоя — 3800) через команду GET_INFOR (0x8F, как в akko-cloud)**. Расхождение с `vid:0x3151,pid:0x5030` из id3800 — тот же продукт в ином режиме/ревизии.
+- udev-правило `/etc/udev/rules.d/99-akko-v5-tmr.rules` для 38ee:0001 установлено (hidraw 0666, группа plugdev); ре-enumerate без перетыкания: `echo 3-13 | sudo tee /sys/bus/usb/drivers/usb/{unbind,bind}`.
+- Дампы дескрипторов: research/hid_desc_raw.txt, akko_fp.txt.
+
+## Следующие шаги
+- [x] Этап 0 ядро: транспорт+идентификация подтверждены, команда tables 133 (research/PROTOCOL.md)
+- [ ] Read-only дампы GET_* (profile 0x82, keymatrix 0x89, key-magnetism 0x9D, magnetism_by_arr 0xE5)
+- [ ] Реверс упаковки per-key RT (0x65/0x1B) по полям travel/liftTravel/firePress/fireLift/deadZone
+- [ ] Этап 1: TS-библиотека протокола (pnpm+vite+vitest, mock-девайс)
+- Прочее — в roadmap.md
+
