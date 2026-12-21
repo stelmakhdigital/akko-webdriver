@@ -20,14 +20,18 @@ function logFrame(e: { dir: 'tx' | 'rx'; hex: string }) {
   while (frames.children.length > 60) frames.firstChild!.remove()
 }
 
-async function connect(reconnectFirst: boolean) {
+async function connect({ reconnectOnly = false } = {}) {
   const btn = $('connect') as HTMLButtonElement
   setStatus('Подключение…')
   btn.disabled = true
   try {
-    const raw = reconnectFirst
-      ? ((await WebHidTransport.reconnect()) ?? (await WebHidTransport.request()))
-      : await WebHidTransport.request()
+    let raw: WebHidTransport | null = null
+    if (reconnectOnly) raw = await WebHidTransport.reconnect()
+    else raw = (await WebHidTransport.reconnect()) ?? (await WebHidTransport.request())
+    if (!raw) {
+      setStatus('Не подключено')
+      return
+    }
     const t = new LoggingTransport(raw, logFrame)
     const kb = new AkkoClient(t)
     const i = await kb.getInfo()
@@ -47,10 +51,9 @@ async function connect(reconnectFirst: boolean) {
   }
 }
 
-$('connect').addEventListener('click', () => void connect(false))
+$('connect').addEventListener('click', () => void connect())
 
-// Auto-reattach to a device granted earlier (no user gesture needed for
-// getDevices; requestDevice inside connect() is gesture-only).
-void connect(true).then(() => {
-  if (status.className !== 'ok') setStatus('Не подключено')
-})
+// Re-attach silently to a previously-granted device. NEVER call
+// requestDevice() without a user gesture: on headless Chrome it stays
+// pending forever and swallows the real chooser (verified 2026-12-22).
+void connect({ reconnectOnly: true })

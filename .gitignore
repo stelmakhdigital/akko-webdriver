@@ -9,3 +9,5 @@ research/akko_fp.txt
 node_modules/
 dist/
 *.tsbuildinfo
+*.png
+chrome-hid-policy/

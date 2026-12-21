@@ -120,6 +120,18 @@
 - ВАЖНО: WebHID видит только USB машины, где Chrome. С:no GUI на сервере — браузер-тест
   делает пользователь (pnpm dev + Chrome там, где воткнута клава; localhost разрешён WebHID).
   Для другой машины нужно своё udev-правило 99-akko-v5-tmr.rules (группа plugdev, hidraw 0666).
+- HEADLESS-AUTOMATION ВЫВОД (2026-12-22, ~20 прогонов puppeteer@26 + chrome160/headless-shell):
+  Chrome ДЕВАЙС ВИДИТ (chrome://device-log: "HID device detected: vendorId=14574" x3, hidraw-пути),
+  но requestDevice-chooser НЕ доступen自动化: new-headless — promise PENDING вечно (ни CDP
+  DeviceAccess события, ни histogram chooser); headless-shell — requestDevice резолвится [];
+  не помогли: headed+xvfb (окно есть — chooser не показан), page-level DeviceAccess.enable,
+  --test-type, Browser.grantPermissions(hid — unknown type), policy WebHidAllowDevicesForUrls
+  (--policy-file-for-testing), seed Preferences hid-guard=ALLOW и hid-chooser-data (схема
+  name/vendor-id/product-id/guid из hid_chooser_context.cc). ИТОГ: полный транспорт проверит
+  только настоящий desktop Chrome пользователя; scripts/hid-probe.mjs — точка входа при возврате
+  к теме (может, поможет новый Chrome/CDP).
+- UI-ФИХА: load-time НИКОГДА не зовёт requestDevice (без gesture вешает очередь chooser-ов
+  на весь профиль-сессию); только reconnect() через getDevices, пикер — по клику.
 
 ## Следующие шаги
 - [x] Этап 0 ядро: транспорт+идентификация подтверждены, команда tables 133 (research/PROTOCOL.md)
