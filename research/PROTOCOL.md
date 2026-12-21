@@ -47,6 +47,22 @@ SET (even) / GET (=SET|0x80 или +0x80):
 - research/akko-cloud-v4/app — десктоп Akko Cloud v4 (grpc-web :3814, Rust-хелпер common_hid_rs).
 - hid_desc_raw.txt, akko_fp.txt — дескрипторы.
 
+## Магнитные per-key параметры (GET 0xE5 / SET 0x65 MAGNETISM_BY_ARR)
+- Запрос: `[0xE5, PARAM, 1, page]` BIT7. Ответ: **чистый u16le-массив 32 значений**,
+  без заголовка/ЧКЗ. Единица **0.005 мм** (live-подтверждено 2026-12-21).
+- PARAM (Wf): 0 TRIGGER(актуация), 1 RELEASE, 2 RT_TRIGGER, 3 RT_RELEASE,
+  4 DYN_START, 5 MT_HOLD, 6 DEADZONE, 7 KEYMODE, 8 DYN_FLAG, 9 SNAP.
+- Дефолты с железа: trigger/release=0x0190=400 (2.00 мм при выведенной единице 0.005;
+  единица — СИЛЬНОЕ ВЫВОЖДЕНИЕ (400×0.005=2.0 совп. со спекой; 0.01 давало бы 4мм > 3.5 total),
+  НЕ измерено round-trip'ом — проверить контролируемой записью., RT-параметры=20 (0.10 мм),
+  SNAP=0xffff, MT_HOLD/KEYMODE/DYN_FLAG — пустой ответ (нулевые значения).
+- Векторы: research/captures/MAG_{TRIGGER,RT_TRIGGER,SNAP}_p{0,1}.hex.
+- pages: на живом железе валидны p0..p3 (128 слотов), p4+ возвращают неактуальный буфер — читать ровно 4.
+- GET_KEYMATRIX [0x89,profile,page]: ответ = только заголовок-эхо, данные нулевые — лэйаут данных
+  НЕ известен (JS режет ответы на 56-байтные куски; как реально возвращаются данные — выяснить).
+- SET 0x65 layout: строитель в ry/main.pretty.js ~402279 (o[0]=0x65, o[1]=key idx,
+  o[2]=флаг special?) — РАЗОБРАТЬ ПЕРЕД ПЕРВОЙ ЗАПИСЬЮ, проверять diff-чтением.
+
 ## Следующие шаги (этап 0)
 - [ ] Дамп GET_* (0x82 profile, 0x89 keymatrix, 0x9D key magnetism) — read-only, безопасно.
 - [ ] Реверс формата MAGNETISM_BY_ARR (0x65/0xE5) — как упакованы per-key RT-параметры (0.005 шаг).

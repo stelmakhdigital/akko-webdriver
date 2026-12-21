@@ -18,7 +18,8 @@ firmware update. Дизайн — тёмный дашборд (Wooting Hub-ст�
 - [x] Живой зонд: GET_INFOR→model 3800; чексумма BIT7 подтверждена (capture в research/PROTOCOL.md)
 - [x] research/PROTOCOL.md (транспорт, идентификация, таблица команд 133, чексуммы)
 - [ ] Read-only дампы GET_* (profile/keymatrix/magnetism) → векторы для тестов этапа 1
-- [ ] Реверс per-key RT упаковки (0x65/0x1B, поля travel/liftTravel/firePress/fireLift/deadZone)
+- [x] Реверс GET per-key RT: 0xE5 `[cmd,param,1,page]` → u16le×32, единица 0.005мм (live+тесты, 11/11)
+- [ ] Реверс SET_MAGNETISM_BY_ARR (0x65) — разобрать ry-строитель ~402279, первая запись с diff-чтением
 
 ## Этап 1 — Библиотека протокола (TS)
 - [x] `src/protocol`: checksum (BIT7/8), client (retry), GET-команды; 8 тестов vitest на реальных captures
@@ -29,6 +30,7 @@ firmware update. Дизайн — тёмный дашборд (Wooting Hub-ст�
 - [ ] (на этапе 2) SET-команды: keymap/RT/lighting — по одной, с проверкой на железе
 
 ## Этап 2 — Фичи в UI
+- [x] 2.0 протокол per-key RT (чтение) — фундамент редактора (этап 1.1)
 - [ ] Подключение + device info (fw version, battery, режим)
 - [ ] Per-key actuation / RT (live-визуализация хода) + профили
 - [ ] SOCD /Advanced key settings

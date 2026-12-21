@@ -77,6 +77,13 @@
 - WebHID не проверен вживую в браузере (нет GUI-хрома на сервере) — проверить на этапе 2 (receiveReport/getFeatureReport).
 - scripts/probe.py: read-only CLI (udev-правило уже стоит).
 
+## Этап 1.1: магнитные per-key READ (2026-12-21)
+- GET_MAGNETISM_BY_ARR 0xE5 [cmd,param,1,page] BIT7 → ответ чистые u16le×32 (0.005мм).
+  Дефолты железа: актуация 400(2.00мм), RT 20(0.10мм), SNAP 0xffff. Векторы MAG_*.hex, тесты 11/11.
+- GET_KEYMATRIX [0x89,profile,page] отвечает только заголовком-эхо (данные нули) — лэйаут ответа
+  НЕ раскрыт; для keymap-редактора выяснять на этапе 2 (SET+diff-read), НЕ заявлять рабочим.
+- Запись (SET 0x65) НЕ реализована: layout в ry/main.pretty.js ~402279, разобрать до первой записи.
+
 ## Следующие шаги
 - [x] Этап 0 ядро: транспорт+идентификация подтверждены, команда tables 133 (research/PROTOCOL.md)
 - [ ] Read-only дампы GET_* (profile 0x82, keymatrix 0x89, key-magnetism 0x9D, magnetism_by_arr 0xE5)
