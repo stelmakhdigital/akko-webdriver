@@ -1,0 +1,89 @@
+import { describe, it, expect } from 'vitest'
+import { pickVendorCollection, WebHidTransport } from '../src/protocol/transport'
+import type { FeatureTransport } from '../src/protocol/transport'
+
+/** Collection table exactly as parsed from the device report descriptors
+ *  (/sys/class/hidraw/hidraw{0,1,2}/device/report_descriptor, 2026-12-22). */
+const collections = {
+  keyboard: {
+    usagePage: 0x01,
+    usage: 0x06,
+    reportIds: [1],
+    reportInfos: [{ reportId: 1, type: 'input' as const, reportSize: 16 }],
+  },
+  vendorInput: {
+    usagePage: 0xffff,
+    usage: 0x01,
+    reportIds: [5],
+    reportInfos: [{ reportId: 5, type: 'input' as const, reportSize: 31 }],
+  },
+  vendorFeature: {
+    usagePage: 0xffff,
+    usage: 0x02,
+    reportIds: [],
+    reportInfos: [{ reportId: 0, type: 'feature' as const, reportSize: 64 }],
+  },
+}
+
+class FakeHIDDevice {
+  vendorId = 0x38ee
+  productId = 0x0001
+  opened = false
+  collections = [collections.keyboard, collections.vendorInput, collections.vendorFeature]
+  lastSent?: Uint8Array
+  featureReply = new Uint8Array(64).fill(0x14)
+  getIdCalls: [number, number][] = []
+  async open() {
+    this.opened = true
+  }
+  async close() {
+    this.opened = false
+  }
+  async sendFeatureReport(id: number, data: BufferSource) {
+    this.lastSent = new Uint8Array(data as ArrayBuffer)
+    void id
+  }
+  async getFeatureReport(id: number, size: number) {
+    this.getIdCalls.push([id, size])
+    // emulate a stack that prefixes the (zero) report ID: 65 bytes
+    const withId = new Uint8Array(65)
+    withId.set(this.featureReply, 1)
+    return new DataView(withId.buffer)
+  }
+}
+
+describe('WebHid transport (descriptor-verified selection)', () => {
+  it('picks the 0xFFFF/64B-feature collection, not the input-only vendor one', () => {
+    const dev = new FakeHIDDevice() as unknown as HIDDevice
+    const c = pickVendorCollection(dev)!
+    expect(c.usage).toBe(0x02)
+    expect(c.usagePage).toBe(0xffff)
+  })
+
+  it('fromDevice opens the device', async () => {
+    const dev = new FakeHIDDevice() as unknown as HIDDevice
+    const t = await WebHidTransport.fromDevice(dev)
+    expect(t).toBeTruthy()
+    expect(dev.opened).toBe(true)
+  })
+
+  it('readFeature calls getFeatureReport(0, 64) and strips a 65B ID prefix', async () => {
+    const dev = new FakeHIDDevice() as unknown as HIDDevice
+    const fake = dev as unknown as FakeHIDDevice
+    const t = (await WebHidTransport.fromDevice(dev)) as unknown as {
+      readFeature(): Promise<Uint8Array>
+    }
+    const r = await t.readFeature()
+    expect(fake.getIdCalls).toEqual([[0, 64]])
+    expect(r.length).toBe(64)
+    expect(r[0]).toBe(0x14)
+  })
+
+  it('transport interface is interchangeable with mocks', async () => {
+    const dev = new FakeHIDDevice() as unknown as HIDDevice
+    const t: FeatureTransport = await WebHidTransport.fromDevice(dev)
+    await t.sendFeature(new Uint8Array(64).fill(7))
+    expect((dev as unknown as FakeHIDDevice).lastSent?.[0]).toBe(7)
+    await t.close()
+  })
+})

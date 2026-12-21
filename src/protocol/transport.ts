@@ -1,5 +1,10 @@
-// Transport for the 64-byte feature-report channel (keyboard iface 2).
+// Transport for the 64-byte feature-report channel (vendor iface, hidraw2).
+// Descriptor facts (parsed from /sys/.../report_descriptor 2026-12-22):
+//   collection = usagePage 0xFFFF, usage 0x02, ONE 64-byte FEATURE report,
+//   no report ID, no input/output reports -> responses MUST be read with
+//   getFeatureReport (GET_REPORT), receiveReport (input) never fires here.
 // Implementations: WebHidTransport (browser) and MockTransport (tests).
+
 export interface FeatureTransport {
   /** Send a 64-byte feature report (request). */
   sendFeature(data: Uint8Array): Promise<void>
@@ -8,42 +13,128 @@ export interface FeatureTransport {
   close(): Promise<void>
 }
 
-export class WebHidTransport implements FeatureTransport {
-  private constructor(private dev: HIDDevice) {}
+/** VID:PID seen wired (live) and in the official device DB (alt mode). */
+export const AKKO_FILTERS: HIDDeviceFilter[] = [
+  { vendorId: 0x38ee, productId: 0x0001 },
+  { vendorId: 0x3151, productId: 0x5030 },
+]
 
-  /** Ask the browser for the keyboard's vendor collection (iface 2). */
+/** The vendor feature collection: usagePage 0xFFFF, usage 0x02, 64B feature. */
+export function pickVendorCollection(
+  dev: HIDDevice,
+): HIDDeviceCollection | undefined {
+  return dev.collections.find(
+    (c) =>
+      c.usagePage === 0xffff &&
+      c.reportInfos.some((r) => r.type === 'feature' && r.reportSize >= 64),
+  )
+}
+
+export class WebHidTransport implements FeatureTransport {
+  private constructor(
+    private dev: HIDDevice,
+    private coll: HIDDeviceCollection,
+  ) {}
+
+  get device(): HIDDevice {
+    return this.dev
+  }
+
+  /** Ask the browser for the keyboard's vendor feature interface. */
   static async request(): Promise<WebHidTransport> {
     const nav = navigator as Navigator & { hid?: HID }
     if (!nav.hid) throw new Error('WebHID unsupported — use Chrome/Edge')
-    const devs = await nav.hid.requestDevice({
-      filters: [{ vendorId: 0x38ee, productId: 0x0001 }],
-    })
-    const dev = devs.find((d) =>
-      d.collections.some((c) => c.usagePage === 0xff00),
-    )
-    if (!dev) throw new Error('vendor collection not found')
+    const devs = await nav.hid.requestDevice({ filters: AKKO_FILTERS })
+    if (!devs.length) throw new Error('no device selected')
+    return WebHidTransport.fromDevice(devs[0]!)
+  }
+
+  /** Re-attach to an already-granted device (no picker). */
+  static async reconnect(): Promise<WebHidTransport | null> {
+    const nav = navigator as Navigator & { hid?: HID }
+    if (!nav.hid) return null
+    const devs = await nav.hid.getDevices()
+    for (const d of devs)
+      if (pickVendorCollection(d)) {
+        try {
+          return await WebHidTransport.fromDevice(d)
+        } catch {
+          /* try next */
+        }
+      }
+    return null
+  }
+
+  static async fromDevice(dev: HIDDevice): Promise<WebHidTransport> {
+    const coll = pickVendorCollection(dev)
+    if (!coll)
+      throw new Error(
+        `no 0xFFFF feature collection on ${dev.vendorId
+          .toString(16)
+         }:${dev.productId.toString(16)} — picked wrong interface?`,
+      )
     if (!dev.opened) await dev.open()
-    return new WebHidTransport(dev)
+    return new WebHidTransport(dev, coll)
   }
 
   private reportId(): number {
-    // iface-2 collection has no explicit report IDs → id 0
-    return this.dev.collections.find((c) => c.usagePage === 0xff00)
-      ?.reportIds?.[0] ?? 0
+    // The vendor feature report has no ID -> 0. If the collection ever
+    // exposes one, use it.
+    return this.coll.reportIds[0] ?? 0
+  }
+
+  private reportSize(): number {
+    const f = this.coll.reportInfos.find(
+      (r) => r.type === 'feature' && r.reportSize >= 64,
+    )
+    return f?.reportSize ?? 64
   }
 
   async sendFeature(data: Uint8Array): Promise<void> {
-    // WebHID prepends nothing when reportId=0; payload is exactly 64 bytes.
     await this.dev.sendFeatureReport(this.reportId(), data as BufferSource)
   }
 
   async readFeature(): Promise<Uint8Array> {
-    const buf = await this.dev.receiveReport()
-    if (!buf || buf.byteLength < 64) throw new Error('no feature report')
-    return new Uint8Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + 64))
+    const view = await this.dev.getFeatureReport(this.reportId(), this.reportSize())
+    let b = new Uint8Array(view.buffer, view.byteOffset, view.byteLength)
+    // Defensive: if the stack ever prefixes the report ID (65B starting 0),
+    // strip it; otherwise take the first 64 bytes as-is.
+    if (b.length === 65 && b[0] === 0) b = b.subarray(1)
+    if (b.length < 64) throw new Error(`short feature report (${b.length}B)`)
+    return b.slice(0, 64)
   }
 
   async close(): Promise<void> {
     await this.dev.close()
   }
 }
+
+/** Decorator that records every frame; the UI shows it so the very first
+ *  browser run doubles as hardware verification (WebHID was only proven on
+ *  hidraw so far). */
+export class LoggingTransport implements FeatureTransport {
+  readonly log: { dir: 'tx' | 'rx'; hex: string }[] = []
+  constructor(
+    private inner: FeatureTransport,
+    private onFrame?: (e: { dir: 'tx' | 'rx'; hex: string }) => void,
+  ) {}
+  async sendFeature(data: Uint8Array): Promise<void> {
+    const e = { dir: 'tx' as const, hex: hex(data) }
+    this.log.push(e)
+    this.onFrame?.(e)
+    await this.inner.sendFeature(data)
+  }
+  async readFeature(): Promise<Uint8Array> {
+    const r = await this.inner.readFeature()
+    const e = { dir: 'rx' as const, hex: hex(r) }
+    this.log.push(e)
+    this.onFrame?.(e)
+    return r
+  }
+  close(): Promise<void> {
+    return this.inner.close()
+  }
+}
+
+export const hex = (b: Uint8Array): string =>
+  Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')

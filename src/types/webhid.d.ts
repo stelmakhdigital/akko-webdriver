@@ -1,8 +1,14 @@
 // Minimal WebHID surface we use (not in TS DOM lib). Matches the WICG spec.
+interface HIDReportInfo {
+  readonly reportId: number
+  readonly type: 'input' | 'output' | 'feature'
+  readonly reportSize: number
+}
 interface HIDDeviceCollection {
   readonly usagePage: number
   readonly usage: number
   readonly reportIds: readonly number[]
+  readonly reportInfos: readonly HIDReportInfo[]
 }
 interface HIDDevice extends EventTarget {
   readonly vendorId: number
@@ -12,10 +18,17 @@ interface HIDDevice extends EventTarget {
   open(): Promise<void>
   close(): Promise<void>
   sendFeatureReport(reportId: number, data: BufferSource): Promise<void>
+  getFeatureReport(reportId: number, reportSize: number): Promise<DataView>
   receiveReport(): Promise<DataView | undefined>
 }
+interface HIDDeviceFilter {
+  vendorId?: number
+  productId?: number
+  usagePage?: number
+  usage?: number
+}
 interface HIDDeviceRequestOptions {
-  filters: { vendorId?: number; productId?: number; usagePage?: number }[]
+  filters: HIDDeviceFilter[]
 }
 interface HID extends EventTarget {
   requestDevice(options: HIDDeviceRequestOptions): Promise<HIDDevice[]>

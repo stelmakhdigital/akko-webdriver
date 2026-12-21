@@ -105,6 +105,22 @@
   Тесты 15/15; полный откат сверен с RT_TRIGGER_SNAP.json побайтово.
 - Состояние железа = дефолт (RT param2 восстановлен 20 везде). ПЕРЕЗАПУСК клавы не нужен.
 
+## Этап 2.1: WebHID-транспорт + UI подключения (2026-12-22, живёт браузерной проверки)
+- Report descriptors распарсены из sysfs (/sys/class/hidraw/hidrawN/device/report_descriptor):
+  hidraw2 (рабочий) = usagePage 0xFFFF usage 0x02, ОДИН feature-репорт 64B, БЕЗ report ID,
+  input-репортов НЕТ. hidraw1 содержит vendor input usage 0x01 (ID 5, 31B) — не трогать.
+- ПРАВИЛЬНЫЙ WebHID: sendFeatureReport(0, 64B) + getFeatureReport(0, 64) — это SET/GET_REPORT
+  (=HIDIOCS/GFEATURE как в probe.py). receiveReport() (input) тут НИКОГДА не сработает.
+  Транспорт переписан: pickVendorCollection (0xFFFF + feature>=64), fromDevice авто-open,
+  reconnect() через getDevices (без пиккера), readFeature защищён от 65B ID-префикса.
+- Фильтр AKKO_FILTERS: 38ee:0001 (live wired) + 3151:5030 (official DB alt-mode).
+- UI: index.html токены + card device info (model/fwVersion/battery/profile) + diag-панель
+  LoggingTransport (hex всех кадров) — первый браузерный запуск = верификация транспорта.
+- Тесты: фейковый HIDDevice на реальной таблице коллекций — 19/19, tsc/lint/build 0.
+- ВАЖНО: WebHID видит только USB машины, где Chrome. С:no GUI на сервере — браузер-тест
+  делает пользователь (pnpm dev + Chrome там, где воткнута клава; localhost разрешён WebHID).
+  Для другой машины нужно своё udev-правило 99-akko-v5-tmr.rules (группа plugdev, hidraw 0666).
+
 ## Следующие шаги
 - [x] Этап 0 ядро: транспорт+идентификация подтверждены, команда tables 133 (research/PROTOCOL.md)
 - [x] Read-only дампы GET_* (infor/magnetism/debounce/...) → векторы в research/captures
