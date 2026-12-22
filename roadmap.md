@@ -35,10 +35,10 @@ firmware update. Дизайн — тёмный дашборд (Wooting Hub-ст�
 
 ## Этап 2 — Фичи в UI
 - [x] 2.0 протокол per-key RT (чтение+запись) — фундамент редактора (этапы 1.1–1.2)
-- [~] 2.1 Подключение + device info: транспорт переписан под реальный дескриптор (feature-get,
-      usagePage 0xFFFF), reconnect, diag-панель кадров; код+тесты готовы — ЖДЁТ браузерного
-      прогона у пользователя (нет GUI-хрома на сервере)
-- [ ] Per-key actuation / RT (live-визуализация хода) + профили
+- [x] 2.1 Подключение + device info — ПРОГНАНО В БРАУЗЕРЕ (Chromium 159/Mac): 3800/v1298/шаг 0.005;
+      ключевой фикт: метод чтения = receiveFeatureReport (НЕ getFeatureReport!)
+- [ ] 2.2 Per-key actuation / RT: карта слот↔клавиша (defaultMatrix 3800), SVG 5075, редактор
+      поверх setMagnetismSlots (diff+read-back), окраска по значению; батарея 0%→«—»
 - [ ] SOCD /Advanced key settings
 - [ ] Keymap + слои (+ knob)
 - [ ] Макросы

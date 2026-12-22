@@ -41,7 +41,8 @@ async function connect({ reconnectOnly = false } = {}) {
     $('model').textContent = `${i.modelId} — 5075 V5 HE TMR (ry1049es)`
     $('fw').textContent = `v${i.fwVersion} (raw d7=${i.fwA} d8=${i.fwB}) · шаг ${1 / step} мм`
     $('profile').textContent = String(await kb.getActiveProfile())
-    $('battery').textContent = `${await kb.getBattery()}%`
+    const bat = await kb.getBattery()
+    $('battery').textContent = bat > 0 ? `${bat}%` : '— (по проводу девайс отдаёт 0)'
     $('info').hidden = false
     $('diag').hidden = false
     setStatus('Подключено', 'ok')

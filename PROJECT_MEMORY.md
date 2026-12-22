@@ -127,6 +127,13 @@
   с воткнутой девайсом (tunnel ssh -L 5173). Наш код до записи доходил корректно
   (TX 8f… GET_INFOR). Поля reportInfos/reportIds теперь опциональны в транспорте (защита).
   Стек ошибки печатается в diag-панель.
+- КЛЮЧЕВОЙ ФАКТ API (ENV-fingerprint на Chromium 159/Mac, 2026-12-22): реальные методы
+  HIDDevice = open/close/forget/sendReport/sendFeatureReport/**receiveFeatureReport**/oninputreport.
+  'getFeatureReport' НЕ СУЩЕСТВУЕТ — это была моя выдумка, из-за неё падали все прогоны.
+  readFeature: receiveFeatureReport(reportId, reportSize) — основной путь (коммит 1bed20b).
+  Safari/WebKit и Orca-встроенный, вероятно, тоже работают через него (у Safari write проходил).
+  Яндекс-браузер (старый Chromium) НЕ отдаёт коллекцию ffff:2 — бесполезен.
+  Fingerprint DEVPROTO=[...] печатается строкой ENV в diag — всегда смотреть первым делом.
 - HEADLESS-AUTOMATION ВЫВОД (2026-12-22, ~20 прогонов puppeteer@26 + chrome160/headless-shell):
   Chrome ДЕВАЙС ВИДИТ (chrome://device-log: "HID device detected: vendorId=14574" x3, hidraw-пути),
   но requestDevice-chooser не автоматизируется: new-headless — promise PENDING вечно (ни CDP
