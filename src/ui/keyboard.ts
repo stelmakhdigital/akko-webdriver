@@ -68,7 +68,7 @@ export function renderKeyboard(
       r.setAttribute('y', String(k.y))
       r.setAttribute('width', String(k.w))
       r.setAttribute('height', String(k.h))
-      r.setAttribute('rx', '5')
+      r.setAttribute('rx', '2')
       shape = r
     }
     shape.setAttribute('class', 'cap')
@@ -107,10 +107,21 @@ export function renderKeyboard(
   bar.setAttribute('x', '1')
   bar.setAttribute('y', String(legendY))
   bar.setAttribute('width', String(maxX - 2))
-  bar.setAttribute('height', '8')
-  bar.setAttribute('rx', '4')
+  bar.setAttribute('height', '4')
+  bar.setAttribute('rx', '0')
   bar.setAttribute('fill', 'url(#heatGrad)')
   legend.append(bar)
+  // ruler ticks every 0.5 mm across the 0.10..3.40 scale
+  for (let mm = 0.1; mm <= 3.4 + 1e-6; mm += 0.5) {
+    const x = 1 + ((mm - 0.1) / 3.3) * (maxX - 2)
+    const tick = document.createElementNS(SVG_NS, 'line')
+    tick.setAttribute('x1', String(x))
+    tick.setAttribute('x2', String(x))
+    tick.setAttribute('y1', String(legendY - 4))
+    tick.setAttribute('y2', String(legendY))
+    tick.setAttribute('class', 'ruler-tick')
+    legend.append(tick)
+  }
   for (const [label, anchor, x] of [['0.10 мм', 'start', 1], ['2.00 мм', 'middle', maxX / 2], ['3.40 мм', 'end', maxX - 1]] as const) {
     const t = document.createElementNS(SVG_NS, 'text')
     t.setAttribute('x', String(x))

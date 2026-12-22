@@ -38,8 +38,8 @@ describe('model helpers', () => {
     expect(clampRaw(400, 0.1, 3.3, 200)).toBe(400)
   })
   it('colours short travel hot and long travel cold', () => {
-    expect(colorForTravel(20, 20, 660)).toBe('rgb(124,92,255)')
-    expect(colorForTravel(660, 20, 660)).toBe('rgb(34,38,58)')
+    expect(colorForTravel(20, 20, 660)).toBe('rgb(255,176,0)')
+    expect(colorForTravel(660, 20, 660)).toBe('rgb(29,36,51)')
     // clamped outside the range
     expect(colorForTravel(0, 20, 660)).toBe(colorForTravel(20, 20, 660))
   })
