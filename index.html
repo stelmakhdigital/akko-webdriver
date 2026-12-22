@@ -90,6 +90,12 @@
       #light .btns button { border-color: var(--accent-dim); }
       #info dt { color: var(--muted); }
       #info dd { margin: 0; }
+      .tabs { display: flex; gap: .4rem; margin-bottom: -1.25rem; }
+      .tabs [role=tab] { flex: 1; padding: .55rem .4rem; border-radius: 10px 10px 0 0; border-bottom: 2px solid transparent; }
+      .tabs [role=tab][aria-selected=true] { border-color: var(--accent); background: var(--panel); color: var(--text); }
+      #keyboard { align-self: start; }
+      @media (min-width: 1001px) { #keyboard { position: sticky; top: 1rem; } }
+      @media (max-width: 700px) { .tabs [role=tab] { padding: .55rem .2rem; font-size: .9rem; } }
       aside { display: flex; flex-direction: column; gap: 1.25rem; }
       details { margin: 0 1.5rem 1.5rem; }
       summary { color: var(--muted); cursor: pointer; padding: .6rem 0; }
@@ -120,10 +126,16 @@
     <main>
       <section class="card" id="keyboard" aria-label="Клавиатура"></section>
       <aside>
-        <section class="card" id="editor"></section>
-        <section class="card" id="socd"></section>
-        <section class="card" id="light"></section>
-        <section class="card" id="system"></section>
+        <div class="tabs" role="tablist" aria-label="Разделы настройки">
+          <button role="tab" id="tab-editor" aria-controls="editor" aria-selected="true" data-tab="editor">Ход</button>
+          <button role="tab" id="tab-socd" aria-controls="socd" aria-selected="false" tabindex="-1" data-tab="socd">SOCD</button>
+          <button role="tab" id="tab-light" aria-controls="light" aria-selected="false" tabindex="-1" data-tab="light">Подсветка</button>
+          <button role="tab" id="tab-system" aria-controls="system" aria-selected="false" tabindex="-1" data-tab="system">Система</button>
+        </div>
+        <section class="card" id="editor" role="tabpanel" aria-labelledby="tab-editor"></section>
+        <section class="card" id="socd" role="tabpanel" aria-labelledby="tab-socd" hidden></section>
+        <section class="card" id="light" role="tabpanel" aria-labelledby="tab-light" hidden></section>
+        <section class="card" id="system" role="tabpanel" aria-labelledby="tab-system" hidden></section>
         <section class="card" id="info" hidden>
           <dl class="grid">
             <dt>Слотов карты</dt><dd id="keycount">—</dd>

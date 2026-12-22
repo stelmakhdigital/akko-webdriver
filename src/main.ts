@@ -167,6 +167,33 @@ const system = createSystemPanel($('system'), {
   },
 })
 
+// Right-column tabs: exactly one panel visible (Performance-style), arrow keys
+// move between tabs, Enter/Space activate via the native button behaviour.
+const tabButtons = [...document.querySelectorAll<HTMLButtonElement>('.tabs [role=tab]')]
+function activateTab(btn: HTMLButtonElement, focus = false) {
+  for (const b of tabButtons) {
+    const on = b === btn
+    b.setAttribute('aria-selected', String(on))
+    b.tabIndex = on ? 0 : -1
+    document.getElementById(b.dataset.tab!)!.hidden = !on
+  }
+  if (focus) btn.focus()
+}
+for (const [i, b] of tabButtons.entries()) {
+  b.addEventListener('click', () => activateTab(b))
+  b.addEventListener('keydown', (e) => {
+    const next =
+      e.key === 'ArrowRight' ? tabButtons[(i + 1) % tabButtons.length]! :
+      e.key === 'ArrowLeft' ? tabButtons[(i - 1 + tabButtons.length) % tabButtons.length]! :
+      e.key === 'Home' ? tabButtons[0]! :
+      e.key === 'End' ? tabButtons.at(-1)! : null
+    if (next) {
+      e.preventDefault()
+      activateTab(next, true)
+    }
+  })
+}
+
 /** Write changed (slot,param) values, then verify with a re-read. */
 async function writeChanges(
   changes: Array<{ slot: number; param: MagnetParam; raw: number }>,
