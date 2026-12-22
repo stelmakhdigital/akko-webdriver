@@ -113,7 +113,8 @@ const cmBtn = $('colormode')
 cmBtn.addEventListener('click', () => {
   picMode = !picMode
   view.setColorMode(picMode ? 'picture' : 'travel')
-  cmBtn.textContent = picMode ? '🎨 Картинка' : '🌡 Ход'
+  cmBtn.textContent = picMode ? 'КАРТИНКА' : 'ХОД'
+  cmBtn.setAttribute('aria-pressed', String(picMode))
 })
 
 const socd = createSocdPanel($('socd'), {
@@ -287,6 +288,13 @@ async function writeChanges(
     state.live[param] = readback
   }
   view.update(state.live[MagnetParam.Trigger]!, state.stepMult, state.live[MagnetParam.RtTrigger])
+  // Instrument feedback: flash the written keys briefly.
+  for (const slot of new Set(changes.map((c) => c.slot))) {
+    const g = document.querySelector<SVGGElement>(`.kb .key[data-slot="${slot}"]`)
+    if (!g) continue
+    g.classList.add('flash')
+    setTimeout(() => g.classList.remove('flash'), 130)
+  }
 }
 
 /** Demo mode (?demo=1): no hardware — drive the whole UI from the stateful

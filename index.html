@@ -146,6 +146,9 @@
       #frames { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: .8rem; font: 11px/1.6 var(--font-mono); max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
       #frames .tx { color: var(--accent); }
       #frames .rx { color: var(--ok); }
+      .kb .key.flash .cap { stroke: var(--accent); stroke-width: 3; }
+      @keyframes flash-key { 0% { stroke-width: 3; } 100% { stroke-width: 1.5; } }
+      .kb .key.flash .cap { animation: flash-key 120ms ease-out; }
       @media (prefers-reduced-motion: reduce) {
         *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
       }
@@ -164,7 +167,7 @@
         <span id="rate">—</span>
       </div>
       <span id="status">Не подключено</span>
-      <button id="colormode" title="Окраска: значения хода / цвета подсветки">🌡 Ход</button>
+      <button id="colormode" title="Окраска: значения хода / цвета подсветки" aria-pressed="false">ХОД</button>
       <button id="connect">Подключить</button>
     </header>
     <main>
