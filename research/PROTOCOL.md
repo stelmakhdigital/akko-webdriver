@@ -172,4 +172,22 @@ LightList — объект t на **26 эффектов** (0 LightOff, 1 AlwaysO
 - [x] Реверс формата MAGNETISM_BY_ARR (0x65/0xE5) — закрыт (этот файл, секции выше).
 - [x] Карта слотов — закрыта (секция выше).
 - [ ] input report 0x05: включить live-ход.
+## Прошивка (USB, класс kd + upgrade_usb; исследовано 2026-12-23)
+Пакет с сервера: API `/get_fw_version` -> zip (firmwareFile.bin = main MCU,
+firmwareRF/Nordic/Oled/Mled/Flash/Wh6051f — прочие чипы). Наш scope: только
+main MCU через USB, файл — загрузка пользователем (не зависим от бэкенда Akko).
+1. **Boot**: feature `[0x7F, 85, 170, 85, 170, 0, 0, BIT7]` (SET_BOOTLOADER +
+   магия 55 AA 55 AA) -> устройство переинициализируется в boot-режим.
+   `findBootDevice` ищет устройство с тем же VID/PID/usage/usagePage, что в
+   реестре; точный boot PID для 3800 не подтверждён (для wh6051f: 0x4353/0x8000).
+2. **Старт**: `[0xBA, 0xC0, u16le packetCount, u32le payloadLen]` BIT7, retry
+   10x1с. Payload = файл **без первых 20480 байт** (offset для USB в t-классе;
+   RF = 65536). packetCount = ceil(payloadLen / 64).
+3. **Данные**: сырые 64-байтные чанки payload через sendFeature **без**
+   контрольной суммы (Qt.None), по 64 Б.
+4. **Проверка**: `[0xBA, 0xC2, u16le packetCount, u32le byteSum, u32le payloadLen]`
+   (byteSum — просто сумма байтов payload, не CRC), ответ [4]===85 (0x55).
+Риск: прерывание на шаге 2-3 = кирпич до восстановления через boot-режим;
+двойные подтверждения в UI обязательны. ЖИВОЕ ПОДТВЕРЖДЕНИЕ НУЖНО.
+
 - [ ] OTA: разбор 0x7F/0x30/0x31 + iot_manager (sled db, "HID Update Filters").

@@ -2,6 +2,7 @@ import { CMD, Checksum, type Cmd } from './commands'
 import { applyChecksum } from './checksum'
 import { decodeLight, encodeLight, type LightSetting } from './light'
 import { decodeMacro, encodeMacro, type Macro, type MacroEvent } from './macro'
+import { buildBootFrame, buildStartFrame, buildVerifyFrame, fwByteSum, fwPacketCount, fwPayload } from './firmware'
 import type { FeatureTransport } from './transport'
 
 const REPORT_LEN = 64
@@ -264,6 +265,38 @@ export class AkkoClient {
     const got = back.subarray(slot * 4, slot * 4 + 4)
     if (!quad.every((b, i) => got[i] === b))
       throw new Error(`keymatrix verify failed at slot ${slot}: got [${[...got]}] want [${[...quad]}]`)
+  }
+
+  /** Send the SET_BOOTLOADER magic (55 AA 55 AA). The device re-enumerates
+   *  in boot mode; reconnect via WebHidTransport.reconnect() afterwards. */
+  async enterBootMode(): Promise<void> {
+    await this.t.sendFeature(buildBootFrame())
+  }
+
+  /** Flash a firmwareFile.bin payload on an already-booted transport:
+   *  start frame (retry), raw 64-byte chunks (no checksum), verify frame.
+   *  Throws on any failure — an interrupted flash needs a manual recovery. */
+  async flashFirmwarePayload(file: Uint8Array, onProgress?: (done: number) => void, opts: { startRetries?: number; retryDelayMs?: number } = {}): Promise<void> {
+    const payload = fwPayload(file)
+    const count = fwPacketCount(payload.length)
+    onProgress?.(0)
+    let started = false
+    for (let attempt = 0; attempt < (opts.startRetries ?? 10) && !started; attempt++) {
+      await this.t.sendFeature(buildStartFrame(count, payload.length))
+      const r = await this.t.readFeature().catch(() => null)
+      started = r !== null
+      if (!started) await new Promise((res) => setTimeout(res, opts.retryDelayMs ?? 1000))
+    }
+    if (!started) throw new Error('bootloader did not accept the start frame')
+    for (let i = 0; i < count; i++) {
+      const chunk = new Uint8Array(64)
+      chunk.set(payload.subarray(i * 64, Math.min((i + 1) * 64, payload.length)))
+      await this.t.sendFeature(chunk)
+      onProgress?.((i + 1) / count)
+    }
+    await this.t.sendFeature(buildVerifyFrame(count, fwByteSum(payload), payload.length))
+    const r = await this.t.readFeature().catch(() => null)
+    if (!r || r[4] !== 85) throw new Error('bootloader rejected the firmware (verify failed)')
   }
 
   async getMacroSlot(slot: number): Promise<Uint8Array> {
