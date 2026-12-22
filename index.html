@@ -27,6 +27,7 @@
         --radius: 12px;
       }
       * { box-sizing: border-box; }
+      :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       [hidden] { display: none !important; }
       body { margin: 0; background: var(--bg); color: var(--text); min-height: 100vh; }
       header { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem 1rem; padding: .7rem 1.5rem; border-bottom: 1px solid var(--line); }
@@ -51,7 +52,7 @@
       button:disabled { opacity: .5; cursor: default; }
       .chips { display: flex; gap: .5rem; flex-wrap: wrap; font-size: .8rem; color: var(--muted); min-width: 0; }
       .chips span { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: .15rem .55rem; font-family: var(--font-mono); font-size: .75rem; }
-      main { display: grid; grid-template-columns: 1fr 300px; gap: 1.25rem; padding: 1.25rem 1.5rem; max-width: 1400px; margin: 0 auto; }
+      main { display: grid; grid-template-columns: 1fr 300px; gap: 1.25rem; padding: 1.25rem 1.5rem; max-width: 1600px; margin: 0 auto; }
       main > * { min-width: 0; }
       .deck { grid-column: 1 / -1; }
       aside.inspector { display: flex; flex-direction: column; gap: 1.25rem; }
@@ -60,17 +61,20 @@
       #keyboard svg.kb { width: 100%; height: auto; display: block; }
       #keyboard { padding: 1.25rem; background: #1a1d21; box-shadow: inset 0 1px 0 rgba(255,255,255,.04), inset 0 0 0 1px rgba(0,0,0,.35); }
       .kb .key { cursor: pointer; }
-      .kb .shadow { fill: rgba(0,0,0,.55); pointer-events: none; }
+      .kb .base { fill: #14161a; stroke: #0b0c0e; stroke-width: 1; pointer-events: none; }
       .kb .sheen { fill: url(#capSheen); pointer-events: none; }
       .kb .led { fill: #dfe3ea; opacity: .55; pointer-events: none; }
-      .kb .cap { fill: var(--cap); stroke: #0b0c0e; stroke-width: 1.5; }
+      .kb .cap-edge { fill: rgba(0,0,0,.4); pointer-events: none; }
+      .kb .cap { fill: var(--cap); stroke: #0b0c0e; stroke-width: 1.5; transition: transform 70ms ease-out; }
+      .kb .sheen, .kb .cap-edge, .kb .key text { transition: transform 70ms ease-out; }
+      .kb .key.pressed .cap, .kb .key.pressed .sheen, .kb .key.pressed .cap-edge, .kb .key.pressed text { transform: translateY(2px); }
       .kb .key:hover .cap { stroke: var(--accent); }
       .kb .key.sel .cap { fill: var(--accent); stroke: var(--accent); }
       .kb .key.sel text { fill: var(--accent-ink); }
       .kb .key.sel text.val { fill: var(--accent-ink); opacity: .75; }
       .kb .key.pair .cap { stroke: var(--ok); stroke-width: 2; }
-      .kb text { font: 12px var(--font-mono); fill: var(--kb-text); pointer-events: none; }
-      .kb text.val { fill: var(--kb-val); font-size: 12px; }
+      .kb text { font: 600 12px var(--font-mono); fill: var(--kb-text); pointer-events: none; }
+      .kb text.val { fill: var(--kb-val); font-size: 12px; font-weight: 400; }
       .kb text.legend-label { fill: var(--kb-val); font-size: 12px; }
       .kb .rt-dot { fill: var(--accent); pointer-events: none; }
       .kb .ruler-tick { stroke: var(--muted); stroke-width: 1; }
@@ -81,12 +85,15 @@
       #editor .switch-svg { width: 100%; height: auto; display: block; }
       #editor .switch-line { stroke: var(--line); stroke-dasharray: 3 3; }
       #editor .switch-scale { font: 12px var(--font-mono); fill: var(--muted); }
-      #editor .mk { stroke: var(--bg); stroke-width: 1.5; }
-      #editor .mk-act { fill: var(--accent); } #editor .mk-rel { fill: #8a929c; }
-      #editor .mk-rtu, #editor .mk-rtd { fill: #f5c15c; }
+      #editor .thr { stroke-width: 2; }
+      #editor .thr-act { stroke: var(--accent); }
+      #editor .thr-rel { stroke: #8a929c; }
+      #editor .thr-rt { stroke: #f5c15c; stroke-dasharray: 4 3; }
+      #editor .thr-label { font: 12px var(--font-mono); fill: var(--muted); }
+      #editor .lab-act { fill: var(--accent); }
       #editor .switch-legend { display: flex; justify-content: center; gap: 1.2rem; margin-top: .5rem; font-size: .85rem; color: var(--muted); }
       #editor .switch-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: .35rem; vertical-align: -1px; }
-      #editor .sw-act { background: var(--accent); } #editor .sw-rel { background: #8a929c; }
+      #editor .sw-act { background: var(--accent); } #editor .sw-rel { background: #8a929c; } #editor .sw-rt { background: #f5c15c; }
       #editor .affect { margin: 0 0 1rem; font-size: .95rem; color: var(--muted); }
       #editor .affect b { color: var(--accent); }
       #editor .sliders-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem 1.5rem; }
@@ -155,7 +162,8 @@
       #macro .steps { display: flex; flex-direction: column; gap: .35rem; margin: .6rem 0; }
       #macro .step { display: flex; justify-content: space-between; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: .4rem .6rem; font-size: .9rem; }
       #macro .step button { padding: .15rem .7rem; color: var(--err); }
-      #macro .addform { border-top: 1px solid var(--line); padding-top: .6rem; }
+      #macro .addform { background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem; align-self: start; }
+      #macro .addform-title { font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: .8rem; }
       #macro .btns { display: flex; gap: .6rem; margin-top: .6rem; }
       #macro .hint { color: var(--muted); font-size: .8rem; margin-top: .5rem; }
       #keymap h2 { margin: 0 0 .4rem; font-size: 1.05rem; }

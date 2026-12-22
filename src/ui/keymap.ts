@@ -1,5 +1,5 @@
 import { bindingLabel, bindingToQuad, CONSUMER_KEYS, decodeKeymap, FACTORY_MATRIX, KNOB_SLOTS, quadToBinding, type Binding } from '../protocol/keymap'
-import { KEYMAP } from './model'
+import { KEYMAP, type KeyDef } from './model'
 
 export interface KeymapHooks {
   ready: () => boolean
@@ -22,8 +22,8 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
     <div class="remap-grid">
       <div class="remap-card">
         <h3>Клавиша</h3>
-        <select data-cardkey aria-label="Клавиша"></select>
-        <button data-write-key>Записать</button>
+        <button data-pick-key>Выбрать на клавиатуре</button>
+        <p class="hint" data-pick-hint>Нажмите клавишу-источник</p>
       </div>
       <div class="remap-card">
         <h3>Медиа</h3>
@@ -57,7 +57,6 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
   `
   const q = <T extends HTMLElement = HTMLElement>(s: string) => host.querySelector<T>(s)
   const layerSel = q<HTMLSelectElement>('[data-layer]')!
-  const keySel = q<HTMLSelectElement>('[data-cardkey]')!
   const mediaSel = q<HTMLSelectElement>('[data-cardmedia]')!
   const macroSel = q<HTMLSelectElement>('[data-cardmacro]')!
   const mtypeSel = q<HTMLSelectElement>('[data-cardmtype]')!
@@ -67,12 +66,6 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
   const cache = new Map<number, Uint8Array>()
   let selected: number | null = null
 
-  for (const k of keyOptions) {
-    const o = document.createElement('option')
-    o.value = String(k.usage)
-    o.textContent = `${k.label} (0x${k.usage!.toString(16)})`
-    keySel.append(o)
-  }
   for (const c of CONSUMER_KEYS) {
     const o = document.createElement('option')
     o.value = String(c.usage)
@@ -195,7 +188,24 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
     }
     void doWrite(selected, bindingToQuad(b), 'Назначение записано ✓')
   }
-  q('[data-write-key]')!.addEventListener('click', () => writeSelected({ type: 'key', usage: Number(keySel.value) }))
+  // Capture mode: source key is picked by clicking it on the keyboard,
+  // no 80-item dropdown. Target = previously selected slot.
+  let pickingSource = false
+  const pickHint = q('[data-pick-hint]')!
+  q('[data-pick-key]')!.addEventListener('click', () => {
+    if (selected === null) {
+      msg.textContent = 'Сначала выберите целевую клавишу'
+      return
+    }
+    pickingSource = true
+    pickHint.textContent = 'Теперь нажмите клавишу-источник на клавиатуре'
+  })
+  const sourcePicked = (key: KeyDef) => {
+    pickingSource = false
+    pickHint.textContent = 'Нажмите клавишу-источник'
+    if (selected === null || key.usage === null) return
+    void doWrite(selected, bindingToQuad({ type: 'key', usage: key.usage }), `${KEYMAP.find((k) => k.slot === selected)?.label} → ${key.label} ✓`)
+  }
   q('[data-write-media]')!.addEventListener('click', () => writeSelected({ type: 'consumer', usage: Number(mediaSel.value) }))
   q('[data-write-macro]')!.addEventListener('click', () => writeSelected({ type: 'macro', macroType: mtypeSel.value as 'repeat_times' | 'on_off' | 'touch_repeat', macroIndex: Number(macroSel.value) }))
   q('[data-write-disable]')!.addEventListener('click', () => writeSelected({ type: 'forbidden' }))
@@ -206,6 +216,8 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
   render()
   return {
     load,
+    isPickingSource: () => pickingSource,
+    sourcePicked,
     select(slot: number) {
       selected = slot
       render()

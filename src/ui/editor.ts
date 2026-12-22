@@ -29,21 +29,28 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
   host.innerHTML = `
     <div class="ed-grid">
       <div class="switch-card" aria-hidden="true">
-        <svg viewBox="0 0 120 220" class="switch-svg">
-          <defs><linearGradient id="stemGrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#4a5058"/><stop offset="50%" stop-color="#8a929c"/><stop offset="100%" stop-color="#4a5058"/></linearGradient></defs>
-          <rect x="45" y="18" width="30" height="14" rx="3" fill="#2c3138"/>
-          <rect x="52" y="32" width="16" height="120" rx="3" fill="url(#stemGrad)"/>
-          <rect x="30" y="152" width="60" height="10" rx="2" fill="#2c3138"/>
-          <rect x="20" y="162" width="80" height="8" rx="2" fill="#23272d"/>
-          <line x1="15" y1="28" x2="105" y2="28" class="switch-line"/>
-          <text x="15" y="24" class="switch-scale">0.10</text>
-          <text x="15" y="168" class="switch-scale">3.40</text>
-          <circle class="mk mk-act" r="6"/>
-          <circle class="mk mk-rel" r="6"/>
-          <circle class="mk mk-rtu" r="4"/>
-          <circle class="mk mk-rtd" r="4"/>
+        <svg viewBox="0 0 190 270" class="switch-svg">
+          <defs>
+            <linearGradient id="stemGrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#454c56"/><stop offset="45%" stop-color="#9aa3ae"/><stop offset="100%" stop-color="#454c56"/></linearGradient>
+            <linearGradient id="houseGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#262b32"/><stop offset="100%" stop-color="#1a1e24"/></linearGradient>
+          </defs>
+          <rect x="58" y="196" width="54" height="52" rx="5" fill="url(#houseGrad)" stroke="#333a44"/>
+          <path d="M70 196 v-14 a12 12 0 0 1 24 0 v14" fill="none" stroke="#6b7480" stroke-width="3"/>
+          <path d="M64 236 q8 -8 16 0 q8 8 16 0 q8 -8 16 0" fill="none" stroke="#6b7480" stroke-width="3"/>
+          <rect x="76" y="30" width="18" height="150" rx="4" fill="url(#stemGrad)" stroke="#2c3138"/>
+          <rect x="66" y="20" width="38" height="16" rx="3" fill="#3a414b" stroke="#2c3138"/>
+          <rect class="rt-band" x="58" y="40" width="54" height="10" fill="rgba(245,193,92,.18)"/>
+          <line class="thr thr-act" x1="44" y1="40" x2="126" y2="40"/>
+          <line class="thr thr-rel" x1="44" y1="40" x2="126" y2="40"/>
+          <line class="thr thr-rt" x1="58" y1="40" x2="112" y2="40"/>
+          <line class="thr thr-rt" x1="58" y1="40" x2="112" y2="40"/>
+          <text class="switch-scale" x="14" y="44">0.10</text>
+          <text class="switch-scale" x="14" y="224">3.40</text>
+          <text class="thr-label lab-act" x="124" y="44">Press</text>
+          <text class="thr-label lab-rel" x="124" y="44">Up</text>
+          <text class="thr-label lab-rt" x="124" y="44">RT</text>
         </svg>
-        <div class="switch-legend"><span><i class="sw-act"></i>Press</span><span><i class="sw-rel"></i>Up</span></div>
+        <div class="switch-legend"><span><i class="sw-act"></i>Press</span><span><i class="sw-rel"></i>Up</span><span><i class="sw-rt"></i>RT</span></div>
       </div>
       <div class="ed-controls">
         <p class="affect">Изменение затронет: <b data-affect>—</b></p>
@@ -114,20 +121,45 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
   let current: KeyDef | null = null
   let stepMult = 200
 
-  /** Switch diagram markers: mm -> stem y (0.10 at top, 3.40 at bottom). */
+  /** Switch diagram: mm -> stem y (0.10 at top, 3.40 at bottom). */
   function updateDiagram() {
-    const y = (mm: number) => 32 + ((mm - TRAVEL_MIN_MM) / (TRAVEL_MAX_MM - TRAVEL_MIN_MM)) * 120
-    const set = (cls: string, mm: number) => {
-      const el = host.querySelector<SVGCircleElement>(`.${cls}`)
+    const y = (mm: number) => 40 + ((mm - TRAVEL_MIN_MM) / (TRAVEL_MAX_MM - TRAVEL_MIN_MM)) * 180
+    const line = (sel: string, mm: number) => {
+      const el = host.querySelector<SVGLineElement>(sel)
       if (el) {
-        el.setAttribute('cx', '60')
-        el.setAttribute('cy', String(y(mm)))
+        el.setAttribute('y1', String(y(mm)))
+        el.setAttribute('y2', String(y(mm)))
       }
     }
-    set('mk-act', Number(sliders[0]!.input.value))
-    set('mk-rel', Number(sliders[1]!.input.value))
-    set('mk-rtu', Number(sliders[2]!.input.value))
-    set('mk-rtd', Number(sliders[3]!.input.value))
+    const lab = (sel: string, mm: number, text: string) => {
+      const el = host.querySelector<SVGTextElement>(sel)
+      if (el) {
+        el.setAttribute('y', String(y(mm) + 4))
+        el.textContent = text
+      }
+    }
+    const act = Number(sliders[0]!.input.value)
+    const rel = Number(sliders[1]!.input.value)
+    const rtu = Number(sliders[2]!.input.value)
+    const rtd = Number(sliders[3]!.input.value)
+    line('.thr-act', act)
+    line('.thr-rel', rel)
+    const rtLines = host.querySelectorAll<SVGLineElement>('.thr-rt')
+    rtLines[0]?.setAttribute('y1', String(y(rtu)))
+    rtLines[0]?.setAttribute('y2', String(y(rtu)))
+    rtLines[1]?.setAttribute('y1', String(y(rtd)))
+    rtLines[1]?.setAttribute('y2', String(y(rtd)))
+    const band = host.querySelector<SVGRectElement>('.rt-band')
+    if (band) {
+      band.setAttribute('y', String(Math.min(y(rtu), y(rtd))))
+      band.setAttribute('height', String(Math.max(4, Math.abs(y(rtu) - y(rtd)))))
+    }
+    lab('.lab-act', act, `${act.toFixed(2)}`)
+    // when Press == Up the lines coincide: show one label
+    const relEl = host.querySelector<SVGTextElement>('.lab-rel')
+    if (relEl) relEl.style.display = Math.abs(act - rel) < 0.001 ? 'none' : ''
+    lab('.lab-rel', rel, `${rel.toFixed(2)}`)
+    lab('.lab-rt', rtu, `RT ${rtu.toFixed(2)}`)
   }
 
   function show(key: KeyDef, stepMultiplier: number) {

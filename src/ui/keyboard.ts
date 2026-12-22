@@ -10,6 +10,8 @@ export interface KeyboardView {
   select: (slot: number | null) => void
   /** Outline slots that belong to a snap/SOCD pair. */
   setMarked: (slots: Set<number>) => void
+  /** Animate a key press/release (pointer now, live input reports later). */
+  press: (slot: number, down: boolean) => void
   /** Switch fill between travel heat-map and user-picture RGB. */
   setColorMode: (mode: 'travel' | 'picture') => void
   /** Feed the decoded user picture (slot -> rgb). */
@@ -76,34 +78,46 @@ export function renderKeyboard(
       shape = c
     } else {
       const r = document.createElementNS(SVG_NS, 'rect')
-      r.setAttribute('x', String(k.x))
-      r.setAttribute('y', String(k.y))
-      r.setAttribute('width', String(k.w))
-      r.setAttribute('height', String(k.h))
-      r.setAttribute('rx', '2')
+      r.setAttribute('x', String((k.x ?? 0) + 2))
+      r.setAttribute('y', String((k.y ?? 0) + 1))
+      r.setAttribute('width', String((k.w ?? 0) - 4))
+      r.setAttribute('height', String((k.h ?? 0) - 4))
+      r.setAttribute('rx', '4')
       shape = r
     }
     shape.setAttribute('class', 'cap')
-    // drop shadow: same shape shifted down, behind the cap
-    const shadow = shape.cloneNode() as SVGRectElement | SVGCircleElement
-    shadow.setAttribute('class', 'shadow')
-    if (shadow instanceof SVGCircleElement) {
-      shadow.setAttribute('cy', String(Number(shadow.getAttribute('cy')) + 2))
+    // lower skirt: the part of the keycap that stays in the case
+    const base = shape.cloneNode() as SVGRectElement | SVGCircleElement
+    base.setAttribute('class', 'base')
+    if (base instanceof SVGCircleElement) {
+      base.setAttribute('cy', String(Number(base.getAttribute('cy')) + 3))
     } else {
-      shadow.setAttribute('y', String((k.y ?? 0) + 2))
+      base.setAttribute('x', String(k.x))
+      base.setAttribute('y', String((k.y ?? 0) + 3))
+      base.setAttribute('width', String(k.w))
+      base.setAttribute('height', String((k.h ?? 0) - 3))
+      base.setAttribute('rx', '3')
     }
-    g.append(shadow)
+    g.append(base)
     g.append(shape)
     // top sheen for the 3D cap look (rect keys only)
     if (shape instanceof SVGRectElement) {
       const sheen = document.createElementNS(SVG_NS, 'rect')
-      sheen.setAttribute('x', String((k.x ?? 0) + 3))
+      sheen.setAttribute('x', String((k.x ?? 0) + 4))
       sheen.setAttribute('y', String((k.y ?? 0) + 3))
-      sheen.setAttribute('width', String(Math.max(2, (k.w ?? 0) - 6)))
-      sheen.setAttribute('height', String(Math.max(2, (k.h ?? 0) * 0.42)))
-      sheen.setAttribute('rx', '1.5')
+      sheen.setAttribute('width', String(Math.max(2, (k.w ?? 0) - 8)))
+      sheen.setAttribute('height', String(Math.max(2, ((k.h ?? 0) - 4) * 0.38)))
+      sheen.setAttribute('rx', '2')
       sheen.setAttribute('class', 'sheen')
       g.append(sheen)
+      const edge = document.createElementNS(SVG_NS, 'rect')
+      edge.setAttribute('x', String((k.x ?? 0) + 4))
+      edge.setAttribute('y', String((k.y ?? 0) + (k.h ?? 0) - 6))
+      edge.setAttribute('width', String(Math.max(2, (k.w ?? 0) - 8)))
+      edge.setAttribute('height', '3')
+      edge.setAttribute('rx', '1.5')
+      edge.setAttribute('class', 'cap-edge')
+      g.append(edge)
     }
 
     const label = document.createElementNS(SVG_NS, 'text')
@@ -129,11 +143,14 @@ export function renderKeyboard(
     const dot = document.createElementNS(SVG_NS, 'circle')
     dot.setAttribute('cx', String((k.x ?? 0) + (k.w ?? 0) - 8))
     dot.setAttribute('cy', String((k.y ?? 0) + 8))
-    dot.setAttribute('r', '3')
+    dot.setAttribute('r', '2.5')
     dot.setAttribute('class', 'rt-dot')
     dot.style.opacity = '0'
     g.append(dot)
 
+    g.addEventListener('pointerdown', () => g.classList.add('pressed'))
+    g.addEventListener('pointerup', () => g.classList.remove('pressed'))
+    g.addEventListener('pointerleave', () => g.classList.remove('pressed'))
     g.addEventListener('click', () => onPick(k))
     svg.append(g)
     groups.set(k.slot, { g, fill: shape, dot })
@@ -227,6 +244,9 @@ export function renderKeyboard(
     setMarked(slots) {
       for (const [slot, el] of groups)
         el.g.classList.toggle('pair', slots.has(slot))
+    },
+    press(slot, down) {
+      groups.get(slot)?.g.classList.toggle('pressed', down)
     },
     setColorMode(m) {
       mode = m

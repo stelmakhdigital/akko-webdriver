@@ -68,34 +68,39 @@ const fromEvents = (events: MacroEvent[]): Step[] => {
 export function createMacroPanel(host: HTMLElement, h: MacroHooks) {
   host.innerHTML = `
     <h2>Макросы</h2>
-    <div class="row2">
-      <label class="fld"><span>Слот</span><select data-slot></select></label>
-      <label class="fld"><span>Повторов</span><input type="number" min="0" max="65535" value="0" data-repeat></label>
-    </div>
-    <div class="steps" data-steps></div>
-    <div class="addform">
-      <label class="fld"><span>Тип</span><select data-kind>
-        <option value="keyboard">Клавиша</option>
-        <option value="mouse_button">Кнопка мыши</option>
-        <option value="mouse_move">Движение мыши</option>
-      </select></label>
-      <label class="fld" data-keyrow><span>Клавиша</span><select data-key></select></label>
-      <label class="fld" data-btnrow hidden><span>Кнопка</span><select data-btn></select></label>
-      <label class="fld" data-actrow><span>Действие</span><select data-act>
-        <option value="down">Нажатие</option><option value="up">Отпускание</option>
-      </select></label>
-      <div class="row2" data-moverow hidden>
-        <label class="fld"><span>DX</span><input type="number" value="0" data-dx></label>
-        <label class="fld"><span>DY</span><input type="number" value="0" data-dy></label>
+    <div class="cols macro-cols">
+      <div class="col">
+        <div class="row2">
+          <label class="fld"><span>Слот</span><select data-slot></select></label>
+          <label class="fld"><span>Повторов</span><input type="number" min="0" max="65535" value="0" data-repeat></label>
+        </div>
+        <div class="steps" data-steps></div>
+        <div class="btns">
+          <button data-save>Сохранить</button>
+          <button data-clear>Очистить слот</button>
+        </div>
+        <div class="hint" data-msg></div>
       </div>
-      <label class="fld"><span>Задержка, мс</span><input type="number" min="0" value="30" data-delay></label>
-      <div class="btns"><button data-add>Добавить шаг</button></div>
+      <div class="col addform">
+        <div class="addform-title">Новый шаг</div>
+        <label class="fld"><span>Тип</span><select data-kind>
+          <option value="keyboard">Клавиша</option>
+          <option value="mouse_button">Кнопка мыши</option>
+          <option value="mouse_move">Движение мыши</option>
+        </select></label>
+        <label class="fld" data-keyrow><span>Клавиша</span><select data-key></select></label>
+        <label class="fld" data-btnrow hidden><span>Кнопка</span><select data-btn></select></label>
+        <label class="fld" data-actrow><span>Действие</span><select data-act>
+          <option value="down">Нажатие</option><option value="up">Отпускание</option>
+        </select></label>
+        <div class="row2" data-moverow hidden>
+          <label class="fld"><span>DX</span><input type="number" value="0" data-dx></label>
+          <label class="fld"><span>DY</span><input type="number" value="0" data-dy></label>
+        </div>
+        <label class="fld"><span>Задержка, мс</span><input type="number" min="0" value="30" data-delay></label>
+        <div class="btns"><button data-add>Добавить шаг</button></div>
+      </div>
     </div>
-    <div class="btns">
-      <button data-save>Сохранить</button>
-      <button data-clear>Очистить слот</button>
-    </div>
-    <div class="hint" data-msg></div>
   `
   const q = <T extends HTMLElement = HTMLElement>(s: string) => host.querySelector<T>(s)
   const slotSel = q<HTMLSelectElement>('[data-slot]')!

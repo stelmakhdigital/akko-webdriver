@@ -98,6 +98,10 @@ const view = renderKeyboard($('keyboard'), (key) => {
   }
   view.select(key.slot)
   if (activeTab === 'keymap') {
+    if (keymapPanel.isPickingSource()) {
+      keymapPanel.sourcePicked(key)
+      return
+    }
     keymapPanel.select(key.slot)
     return
   }
