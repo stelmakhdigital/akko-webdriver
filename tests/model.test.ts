@@ -5,6 +5,7 @@ import {
   clampRaw,
   colorForTravel,
   fmtMm,
+  isCustomRt,
 } from '../src/ui/model'
 
 describe('keymap.json', () => {
@@ -41,6 +42,11 @@ describe('model helpers', () => {
     expect(colorForTravel(660, 20, 660)).toBe('rgb(34,38,58)')
     // clamped outside the range
     expect(colorForTravel(0, 20, 660)).toBe(colorForTravel(20, 20, 660))
+  })
+  it('marks only non-factory RT values as custom', () => {
+    expect(isCustomRt(20)).toBe(false) // factory 0.10 mm
+    expect(isCustomRt(0)).toBe(false) // unset
+    expect(isCustomRt(40)).toBe(true)
   })
   it('maps changed slots to 28-slot write pages', () => {
     const a = new Uint16Array(128)

@@ -37,6 +37,10 @@ const hexToRgb = (h: string): [number, number, number] => [
   parseInt(h.slice(5, 7), 16),
 ]
 
+/** Custom rapid trigger: a per-key RT value that differs from the factory
+ *  default (20 = 0.10 mm) — the keyboard marks such keys with a dot. */
+export const isCustomRt = (raw: number) => raw > 0 && raw !== DEFAULT_RAW.rt
+
 /** Colour of a key by its actuation travel: short travel = hot accent,
  *  long travel = deep slate. Linear in [minRaw..maxRaw]. */
 export function colorForTravel(raw: number, minRaw: number, maxRaw: number): string {

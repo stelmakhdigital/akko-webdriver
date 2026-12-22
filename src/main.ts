@@ -218,7 +218,7 @@ async function writeChanges(
         )
     state.live[param] = readback
   }
-  view.update(state.live[MagnetParam.Trigger]!, state.stepMult)
+  view.update(state.live[MagnetParam.Trigger]!, state.stepMult, state.live[MagnetParam.RtTrigger])
 }
 
 /** Demo mode (?demo=1): no hardware — drive the whole UI from the stateful
@@ -297,7 +297,7 @@ async function attach(kb: AkkoClient) {
     const kbOpt = await kb.getKbOption().catch(() => undefined)
     const sleep = await kb.getSleepTime().catch(() => undefined)
     state = { client: kb, stepMult: step, live, pairs, light: lightSetting, pic, kbOpt, sleep, rate }
-    view.update(live[MagnetParam.Trigger]!, step)
+    view.update(live[MagnetParam.Trigger]!, step, live[MagnetParam.RtTrigger])
     view.setColors(picMap(pic))
     socd.refresh()
     view.setMarked(new Set(pairs.flatMap((p) => [p.a, p.b])))

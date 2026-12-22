@@ -1,10 +1,11 @@
-import { KEYMAP, colorForTravel, fmtMm, type KeyDef } from './model'
+import { KEYMAP, colorForTravel, fmtMm, isCustomRt, type KeyDef } from './model'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
 export interface KeyboardView {
-  /** Update per-key colours/values from a raw trigger array (index = slot). */
-  update: (trigger: Uint16Array, stepMult: number) => void
+  /** Update per-key colours/values from a raw trigger array (index = slot);
+   *  optional RT-down array marks keys whose RT differs from factory. */
+  update: (trigger: Uint16Array, stepMult: number, rt?: Uint16Array) => void
   /** Highlight the selected slot (null = none). */
   select: (slot: number | null) => void
   /** Outline slots that belong to a snap/SOCD pair. */
@@ -25,13 +26,30 @@ export function renderKeyboard(
   // in the map but would render as overlapping identical circles.
   const drawn = KEYMAP.filter((k) => k.x !== null && !(k.knob && k.key !== 'KnobPress'))
   const maxX = Math.max(...drawn.map((k) => (k.x ?? 0) + (k.w ?? 0))) + 8
-  const maxY = Math.max(...drawn.map((k) => (k.y ?? 0) + (k.h ?? 0))) + 8
+  const baseMaxY = Math.max(...drawn.map((k) => (k.y ?? 0) + (k.h ?? 0))) + 8
+  // heat legend occupies the bottom strip of the viewBox
+  const legendY = baseMaxY + 6
+  const maxY = legendY + 20
 
   const svg = document.createElementNS(SVG_NS, 'svg')
   svg.setAttribute('viewBox', `0 0 ${maxX} ${maxY}`)
   svg.setAttribute('class', 'kb')
 
-  const groups = new Map<number, { g: SVGGElement; fill: SVGRectElement | SVGCircleElement }>()
+  const defs = document.createElementNS(SVG_NS, 'defs')
+  const grad = document.createElementNS(SVG_NS, 'linearGradient')
+  grad.setAttribute('id', 'heatGrad')
+  grad.setAttribute('x1', '0')
+  grad.setAttribute('x2', '1')
+  for (const [off, color] of [['0%', 'var(--accent)'], ['100%', 'var(--cap)']] as const) {
+    const stop = document.createElementNS(SVG_NS, 'stop')
+    stop.setAttribute('offset', off)
+    stop.setAttribute('style', `stop-color:${color}`)
+    grad.append(stop)
+  }
+  defs.append(grad)
+  svg.append(defs)
+
+  const groups = new Map<number, { g: SVGGElement; fill: SVGRectElement | SVGCircleElement; dot: SVGCircleElement }>()
   for (const k of drawn) {
     const g = document.createElementNS(SVG_NS, 'g')
     g.setAttribute('class', 'key')
@@ -69,16 +87,47 @@ export function renderKeyboard(
     val.setAttribute('class', 'val')
     g.append(val)
 
+    const dot = document.createElementNS(SVG_NS, 'circle')
+    dot.setAttribute('cx', String((k.x ?? 0) + (k.w ?? 0) - 8))
+    dot.setAttribute('cy', String((k.y ?? 0) + 8))
+    dot.setAttribute('r', '3')
+    dot.setAttribute('class', 'rt-dot')
+    dot.style.opacity = '0'
+    g.append(dot)
+
     g.addEventListener('click', () => onPick(k))
     svg.append(g)
-    groups.set(k.slot, { g, fill: shape })
+    groups.set(k.slot, { g, fill: shape, dot })
   }
+
+  // heat legend: short travel (hot) -> long travel (slate), 0.10..3.40 mm
+  const legend = document.createElementNS(SVG_NS, 'g')
+  legend.setAttribute('class', 'legend')
+  const bar = document.createElementNS(SVG_NS, 'rect')
+  bar.setAttribute('x', '1')
+  bar.setAttribute('y', String(legendY))
+  bar.setAttribute('width', String(maxX - 2))
+  bar.setAttribute('height', '8')
+  bar.setAttribute('rx', '4')
+  bar.setAttribute('fill', 'url(#heatGrad)')
+  legend.append(bar)
+  for (const [label, anchor, x] of [['0.10 мм', 'start', 1], ['2.00 мм', 'middle', maxX / 2], ['3.40 мм', 'end', maxX - 1]] as const) {
+    const t = document.createElementNS(SVG_NS, 'text')
+    t.setAttribute('x', String(x))
+    t.setAttribute('y', String(legendY + 19))
+    t.setAttribute('text-anchor', anchor)
+    t.setAttribute('class', 'val')
+    t.textContent = label
+    legend.append(t)
+  }
+  svg.append(legend)
 
   host.replaceChildren(svg)
 
   let selected: number | null = null
   let mode: 'travel' | 'picture' = 'travel'
   let triggerRef: Uint16Array = new Uint16Array(128)
+  let rtRef: Uint16Array | undefined
   let stepRef = 200
   let colors = new Map<number, number>()
 
@@ -95,12 +144,15 @@ export function renderKeyboard(
       const v = el.g.querySelector('.val')!
       const raw = triggerRef[k.slot] ?? 0
       v.textContent = raw > 0 && mode === 'travel' ? fmtMm(raw, stepRef) : ''
+      el.dot.style.opacity = rtRef !== undefined && isCustomRt(rtRef[k.slot] ?? 0) ? '1' : '0'
     }
+    legend.style.display = mode === 'travel' ? '' : 'none'
   }
 
   return {
-    update(trigger, stepMult) {
+    update(trigger, stepMult, rt) {
       triggerRef = trigger
+      rtRef = rt
       stepRef = stepMult
       repaint()
     },

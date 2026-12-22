@@ -18,6 +18,9 @@
         --muted: #8a8a99;
         --ok: #3ddc84;
         --err: #ff5c6c;
+        --cap: #22263a;
+        --kb-text: #cfd0e6;
+        --kb-val: #9aa0d0;
         --radius: 12px;
       }
       * { box-sizing: border-box; }
@@ -40,12 +43,14 @@
       .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem 1.2rem; }
       #keyboard svg.kb { width: 100%; height: auto; display: block; }
       .kb .key { cursor: pointer; }
-      .kb .cap { fill: #22263a; stroke: #0b0b10; stroke-width: 1.5; }
+      .kb .cap { fill: var(--cap); stroke: #0b0b10; stroke-width: 1.5; }
       .kb .key:hover .cap { stroke: var(--accent); }
       .kb .key.sel .cap { stroke: var(--accent); stroke-width: 2.5; filter: drop-shadow(0 0 6px var(--accent-dim)); }
       .kb .key.pair .cap { stroke: var(--ok); stroke-width: 2; }
-      .kb text { font: 12px ui-monospace, monospace; fill: #cfd0e6; pointer-events: none; }
-      .kb text.val { fill: #9aa0d0; font-size: 12px; }
+      .kb text { font: 12px ui-monospace, monospace; fill: var(--kb-text); pointer-events: none; }
+      .kb text.val { fill: var(--kb-val); font-size: 12px; }
+      .kb text.legend-label { fill: var(--kb-val); font-size: 12px; }
+      .kb .rt-dot { fill: var(--accent); pointer-events: none; }
       @media (max-width: 700px) { .kb text.val { display: none; } }
       #editor h2 { margin: 0 0 .2rem; font-size: 1.05rem; }
       #editor .hint { color: var(--muted); font-size: .8rem; min-height: 1.2em; margin-bottom: .8rem; }
