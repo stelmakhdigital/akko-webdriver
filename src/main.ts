@@ -229,7 +229,7 @@ const firmware = createFirmwarePanel($('firmware'), {
 // Right-column tabs: exactly one panel visible (Performance-style), arrow keys
 // move between tabs, Enter/Space activate via the native button behaviour.
 let activeTab = 'travel'
-const tabButtons = [...document.querySelectorAll<HTMLButtonElement>('.tabs [role=tab]')]
+const tabButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.tabs [role=tab]'))
 function activateTab(btn: HTMLButtonElement, focus = false) {
   activeTab = btn.dataset.tab!
   for (const b of tabButtons) {
