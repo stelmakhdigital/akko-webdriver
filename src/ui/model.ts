@@ -45,9 +45,11 @@ export const isCustomRt = (raw: number) => raw > 0 && raw !== DEFAULT_RAW.rt
  *  long travel = deep slate. Linear in [minRaw..maxRaw]. */
 export function colorForTravel(raw: number, minRaw: number, maxRaw: number): string {
   const t = Math.min(1, Math.max(0, (raw - minRaw) / (maxRaw - minRaw)))
-  const a = hexToRgb('#1d2433') // long travel (cold slate)
+  // gamma curve: hot (short-travel) keys pop against the cold slate
+  const e = 1 - Math.pow(t, 0.55)
+  const a = hexToRgb('#0e131c') // long travel (cold slate)
   const b = hexToRgb('#ffb000') // short travel (signal amber)
-  const mix = a.map((v, i) => Math.round(v + (b[i]! - v) * (1 - t)))
+  const mix = a.map((v, i) => Math.round(v + (b[i]! - v) * e))
   return `rgb(${mix[0]},${mix[1]},${mix[2]})`
 }
 

@@ -29,11 +29,11 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
   host.innerHTML = `
     <h2 data-title>Клавиша</h2>
     <div class="hint" data-hint></div>
-    <div class="slider" data-s data-which="act"><span>Актуация</span><output></output></div>
-    <div class="slider" data-s data-which="rel"><span>Отпускание</span><output></output></div>
+    <div class="slider" data-s data-which="act"><span>Актуация</span><output></output><div class="range-ends"><span data-min></span><span data-max></span></div></div>
+    <div class="slider" data-s data-which="rel"><span>Отпускание</span><output></output><div class="range-ends"><span data-min></span><span data-max></span></div></div>
     <div class="rt" data-rt>
-      <div class="slider" data-s data-which="rtu"><span>RT вниз</span><output></output></div>
-      <div class="slider" data-s data-which="rtd"><span>RT вверх</span><output></output></div>
+      <div class="slider" data-s data-which="rtu"><span>RT вниз</span><output></output><div class="range-ends"><span data-min></span><span data-max></span></div></div>
+      <div class="slider" data-s data-which="rtd"><span>RT вверх</span><output></output><div class="range-ends"><span data-min></span><span data-max></span></div></div>
     </div>
     <div class="btns">
       <button data-apply>Применить</button>
@@ -66,11 +66,19 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
     input.max = String(maxMm)
     input.step = '0.005'
     box.append(input)
-    const s: Slider = { input, out, param, minMm, maxMm }
+    const ends = box.querySelectorAll('.range-ends span')
+    ends[0]!.textContent = `${minMm.toFixed(2)} мм`
+    ends[1]!.textContent = `${maxMm.toFixed(2)} мм`
+    const syncFill = () => {
+      const pct = ((Number(input.value) - minMm) / (maxMm - minMm)) * 100
+      input.style.setProperty('--fill', `${pct}%`)
+    }
     input.addEventListener('input', () => {
+      syncFill()
       out.textContent = `${Number(input.value).toFixed(2)} мм · raw ${Math.round(Number(input.value) * stepMult)}`
     })
-    return s
+    syncFill()
+    return { input, out, param, minMm, maxMm }
   }
 
   const sliders: Slider[] = [
@@ -94,6 +102,7 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
       const mm = raw / stepMult
       const v = Math.min(s.maxMm, Math.max(s.minMm, mm))
       s.input.value = String(v)
+      s.input.style.setProperty('--fill', `${((v - s.minMm) / (s.maxMm - s.minMm)) * 100}%`)
       s.out.textContent = `${v.toFixed(2)} мм · raw ${raw}`
     }
     msg.textContent = ''

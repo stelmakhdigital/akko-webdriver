@@ -89,6 +89,8 @@ export function createLightPanel(host: HTMLElement, h: LightHooks) {
     dazzle.checked = s.dazzle
     outSpeed.textContent = String(sp)
     outBright.textContent = bright.value
+    speed.style.setProperty('--fill', `${(sp / 4) * 100}%`)
+    bright.style.setProperty('--fill', `${(Number(bright.value) / 4) * 100}%`)
   }
   const read = (): LightSetting => {
     const meta = metaOf(typeSel.value)
@@ -106,8 +108,8 @@ export function createLightPanel(host: HTMLElement, h: LightHooks) {
     applyMeta(metaOf(typeSel.value))
     fillOptions(metaOf(typeSel.value), 0)
   })
-  speed.addEventListener('input', () => (outSpeed.textContent = speed.value))
-  bright.addEventListener('input', () => (outBright.textContent = bright.value))
+  speed.addEventListener('input', () => { outSpeed.textContent = speed.value; speed.style.setProperty('--fill', `${(Number(speed.value) / 4) * 100}%`) })
+  bright.addEventListener('input', () => { outBright.textContent = bright.value; bright.style.setProperty('--fill', `${(Number(bright.value) / 4) * 100}%`) })
   q('[data-apply]')!.addEventListener('click', async () => {
     if (!h.ready()) {
       msg.textContent = 'Подключите клавиатуру'
