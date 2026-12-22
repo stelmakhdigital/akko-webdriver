@@ -162,7 +162,13 @@
       #keymap .fld { display: grid; gap: .2rem; font-size: .85rem; color: var(--muted); margin-bottom: .5rem; }
       #keymap select { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: .35rem .5rem; min-height: 32px; }
       #keymap .btns { display: flex; gap: .6rem; margin-top: .6rem; }
-      #keymap h3 { font-size: .9rem; margin: 1rem 0 .4rem; }
+      #keymap .remap-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; }
+      @media (max-width: 1000px) { #keymap .remap-grid { grid-template-columns: repeat(2, 1fr); } }
+      @media (max-width: 560px) { #keymap .remap-grid { grid-template-columns: 1fr; } }
+      #keymap .remap-card { background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem; display: flex; flex-direction: column; gap: .6rem; min-width: 0; }
+      #keymap .remap-card h3 { border-left: 3px solid var(--accent); padding-left: .5rem; margin: 0; font-size: .95rem; }
+      #keymap .remap-card select { width: 100%; }
+      #keymap .remap-card button { margin-top: auto; }
       #keymap .diffs { display: flex; flex-direction: column; gap: .35rem; }
       #keymap .knobrow { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-bottom: .5rem; }
       #keymap .knobrow span { flex: 1 1 100%; font-size: .9rem; }

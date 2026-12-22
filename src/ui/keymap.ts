@@ -19,22 +19,34 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
       <option value="3">Слой 3</option>
     </select></label>
     <p class="hint" data-sel>Выберите клавишу на клавиатуре выше</p>
-    <label class="fld"><span>Новое назначение</span><select data-kind>
-      <option value="key">Клавиша</option>
-      <option value="forbidden">Отключить</option>
-      <option value="macro">Макрос</option>
-    </select></label>
-    <label class="fld" data-keyrow><span>Клавиша</span><select data-key></select></label>
-    <div data-macrorow hidden>
-      <label class="fld"><span>Макрос</span><select data-macro></select></label>
-      <label class="fld"><span>Тип макроса</span><select data-mtype>
-        <option value="repeat_times">Повтор при удержании</option>
-        <option value="on_off">Вкл/выкл</option>
-        <option value="touch_repeat">Повтор по касанию</option>
-      </select></label>
+    <div class="remap-grid">
+      <div class="remap-card">
+        <h3>Клавиша</h3>
+        <select data-cardkey aria-label="Клавиша"></select>
+        <button data-write-key>Записать</button>
+      </div>
+      <div class="remap-card">
+        <h3>Медиа</h3>
+        <select data-cardmedia aria-label="Медиа-клавиша"></select>
+        <button data-write-media>Записать</button>
+      </div>
+      <div class="remap-card">
+        <h3>Макрос</h3>
+        <select data-cardmacro aria-label="Макрос"></select>
+        <select data-cardmtype aria-label="Тип макроса">
+          <option value="repeat_times">Повтор при удержании</option>
+          <option value="on_off">Вкл/выкл</option>
+          <option value="touch_repeat">Повтор по касанию</option>
+        </select>
+        <button data-write-macro>Записать</button>
+      </div>
+      <div class="remap-card">
+        <h3>Отключить</h3>
+        <p class="hint">Клавиша перестаёт что-либо делать</p>
+        <button data-write-disable>Записать</button>
+      </div>
     </div>
     <div class="btns">
-      <button data-apply>Применить</button>
       <button data-restore>Вернуть заводское</button>
     </div>
     <h3>Крутилка</h3>
@@ -45,10 +57,10 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
   `
   const q = <T extends HTMLElement = HTMLElement>(s: string) => host.querySelector<T>(s)
   const layerSel = q<HTMLSelectElement>('[data-layer]')!
-  const kindSel = q<HTMLSelectElement>('[data-kind]')!
-  const keySel = q<HTMLSelectElement>('[data-key]')!
-  const macroSel = q<HTMLSelectElement>('[data-macro]')!
-  const mtypeSel = q<HTMLSelectElement>('[data-mtype]')!
+  const keySel = q<HTMLSelectElement>('[data-cardkey]')!
+  const mediaSel = q<HTMLSelectElement>('[data-cardmedia]')!
+  const macroSel = q<HTMLSelectElement>('[data-cardmacro]')!
+  const mtypeSel = q<HTMLSelectElement>('[data-cardmtype]')!
   const selInfo = q('[data-sel]')!
   const diffsBox = q('[data-diffs]')!
   const msg = q('[data-msg]')!
@@ -61,19 +73,18 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
     o.textContent = `${k.label} (0x${k.usage!.toString(16)})`
     keySel.append(o)
   }
+  for (const c of CONSUMER_KEYS) {
+    const o = document.createElement('option')
+    o.value = String(c.usage)
+    o.textContent = c.label
+    mediaSel.append(o)
+  }
   for (let m = 0; m < 50; m++) {
     const o = document.createElement('option')
     o.value = String(m)
     o.textContent = `Макрос ${m}`
     macroSel.append(o)
   }
-
-  const syncForm = () => {
-    q('[data-keyrow]')!.hidden = kindSel.value !== 'key'
-    q('[data-macrorow]')!.hidden = kindSel.value !== 'macro'
-  }
-  kindSel.addEventListener('change', syncForm)
-  syncForm()
 
   const knobBox = q('[data-knob]')!
 
@@ -177,19 +188,17 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
       msg.textContent = `Ошибка: ${e instanceof Error ? e.message : e}`
     }
   }
-  q('[data-apply]')!.addEventListener('click', () => {
+  const writeSelected = (b: Binding) => {
     if (selected === null) {
       msg.textContent = 'Сначала выберите клавишу'
       return
     }
-    const b: Binding =
-      kindSel.value === 'forbidden'
-        ? { type: 'forbidden' }
-        : kindSel.value === 'macro'
-          ? { type: 'macro' as const, macroType: mtypeSel.value as 'repeat_times' | 'on_off' | 'touch_repeat', macroIndex: Number(macroSel.value) }
-          : { type: 'key', usage: Number(keySel.value) }
-    void doWrite(selected ?? -1, bindingToQuad(b), 'Назначение записано ✓')
-  })
+    void doWrite(selected, bindingToQuad(b), 'Назначение записано ✓')
+  }
+  q('[data-write-key]')!.addEventListener('click', () => writeSelected({ type: 'key', usage: Number(keySel.value) }))
+  q('[data-write-media]')!.addEventListener('click', () => writeSelected({ type: 'consumer', usage: Number(mediaSel.value) }))
+  q('[data-write-macro]')!.addEventListener('click', () => writeSelected({ type: 'macro', macroType: mtypeSel.value as 'repeat_times' | 'on_off' | 'touch_repeat', macroIndex: Number(macroSel.value) }))
+  q('[data-write-disable]')!.addEventListener('click', () => writeSelected({ type: 'forbidden' }))
   q('[data-restore]')!.addEventListener('click', () =>
     void doWrite(selected ?? -1, [...FACTORY_MATRIX.subarray(selected! * 4, selected! * 4 + 4)] as [number, number, number, number], 'Заводское назначение восстановлено ✓'),
   )
