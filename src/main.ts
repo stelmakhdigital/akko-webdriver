@@ -18,7 +18,7 @@ import { createKeymapPanel } from './ui/keymap'
 import { createFirmwarePanel } from './ui/firmware'
 import type { KbOption, SleepTime } from './protocol/client'
 import type { LightSetting } from './protocol/light'
-import { DEFAULT_RAW, KEYMAP } from './ui/model'
+import { DEFAULT_RAW, KEYMAP, type KeyDef } from './ui/model'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T
@@ -75,8 +75,23 @@ function picMap(pic: Uint8Array | undefined): Map<number, number> {
 
 let state: DeviceState | null = null
 
+/** Right-rail inspector: selected key definition + live values. */
+function showInspector(key: KeyDef) {
+  const insp = $('inspector')
+  const q = <T extends HTMLElement>(sel: string) => insp.querySelector<T>(sel)!
+  q<HTMLElement>('[data-title]').textContent = key.label
+  q<HTMLElement>('[data-sub]').textContent = key.key
+  q<HTMLElement>('[data-slot]').textContent = String(key.slot)
+  q<HTMLElement>('[data-usage]').textContent = key.usage === null ? '—' : `0x${key.usage.toString(16).toUpperCase().padStart(2, '0')}`
+  const mm = (raw: number | undefined) =>
+    raw === undefined ? '—' : `${(raw / (state?.stepMult ?? 200)).toFixed(2)} мм`
+  q<HTMLElement>('[data-act]').textContent = mm(state?.live[MagnetParam.Trigger]?.[key.slot])
+  q<HTMLElement>('[data-rt]').textContent = mm(state?.live[MagnetParam.RtTrigger]?.[key.slot])
+}
+
 const view = renderKeyboard($('keyboard'), (key) => {
   if (!state) return
+  showInspector(key)
   if (socd.handleKeyPick(key)) {
     view.select(key.slot)
     return
@@ -386,6 +401,7 @@ async function attach(kb: AkkoClient) {
     const first = KEYMAP.find((k) => k.x !== null)
     if (first) {
       view.select(first.slot)
+      showInspector(first)
       editor.show(first, step)
     }
     setStatus(DEMO ? 'Демо-режим (без клавиатуры)' : 'Подключено', 'ok')

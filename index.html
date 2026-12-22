@@ -10,38 +10,51 @@
         --font-display: 'IBM Plex Sans Condensed', 'Arial Narrow', system-ui, sans-serif;
         --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', monospace;
         font-family: var(--font-display);
-        --bg: #0a0b0d;
-        --panel: #111318;
-        --panel-2: #171a21;
-        --line: #262a33;
-        --accent: #ffb000;
-        --accent-dim: #7a5600;
-        --text: #e8eaf0;
-        --muted: #9aa3b2;
-        --ok: #46d98a;
-        --err: #ff5c5c;
-        --cap: #1a1e27;
+        --bg: #15171a;
+        --panel: #1f2227;
+        --panel-2: #262a30;
+        --line: #33383f;
+        --accent: #34d399;
+        --accent-ink: #06281a;
+        --accent-dim: #1d5c40;
+        --text: #e8eaed;
+        --muted: #9aa3ad;
+        --ok: #34d399;
+        --err: #ff6b6b;
+        --cap: #23262c;
         --kb-text: #d7dae4;
-        --kb-val: #9aa3b2;
-        --radius: 4px;
+        --kb-val: #9aa3ad;
+        --radius: 12px;
       }
       * { box-sizing: border-box; }
       [hidden] { display: none !important; }
       body { margin: 0; background: var(--bg); color: var(--text); min-height: 100vh; }
-      header { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; padding: .6rem 1.25rem; border-bottom: 1px solid var(--line); }
-      header h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin: 0; flex: 1 1 12rem; min-width: 0; white-space: nowrap; }
-      header h1 b { color: var(--accent); }
-      #status { color: var(--muted); font-family: var(--font-mono); font-size: .9rem; }
-      #status::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: .5rem; background: currentColor; }
+      header { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem 1rem; padding: .7rem 1.5rem; border-bottom: 1px solid var(--line); }
+      header .brand { font-size: 1.05rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin: 0; white-space: nowrap; }
+      header .brand b { color: var(--accent); }
+      header nav.tabs { display: flex; gap: .25rem; margin-left: .5rem; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+      header nav.tabs [role=tab] { flex: 0 1 auto; padding: .45rem .8rem; font-size: .85rem; white-space: nowrap; border-radius: 999px; border-bottom: none; background: transparent; border-color: transparent; color: var(--muted); }
+      header nav.tabs [role=tab]:hover { color: var(--text); border-color: var(--line); }
+      header nav.tabs [role=tab][aria-selected=true] { border-color: var(--accent); background: var(--panel-2); color: var(--accent); }
+      .statusline { display: flex; align-items: center; gap: .6rem; flex: 1 1 100%; padding: .2rem 0 0; color: var(--muted); font-size: .85rem; border-top: 1px solid var(--line); margin-top: .4rem; padding-top: .55rem; }
+      #status { color: var(--muted); font-size: .85rem; }
+      #status::before { content: '•'; color: var(--accent); margin-right: .45rem; }
       #status.ok { color: var(--ok); }
       #status.err { color: var(--err); }
-      button { font: inherit; padding: .55rem 1.2rem; border-radius: 4px; border: 1px solid var(--line); background: var(--panel-2); color: inherit; cursor: pointer; }
+      .statusline .chips { margin-left: auto; }
+      #inspector h2 { margin: 0 0 .3rem; font-size: 1rem; }
+      #inspector .sub { color: var(--muted); font-size: .85rem; margin-bottom: .6rem; }
+      #inspector .grid { display: grid; grid-template-columns: auto 1fr; gap: .35rem 1rem; font-size: .9rem; }
+      #inspector dt { color: var(--muted); } #inspector dd { margin: 0; font-family: var(--font-mono); }
+      button { font: inherit; padding: .55rem 1.2rem; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); color: inherit; cursor: pointer; }
       button:hover { border-color: var(--accent); }
       button:disabled { opacity: .5; cursor: default; }
       .chips { display: flex; gap: .5rem; flex-wrap: wrap; font-size: .8rem; color: var(--muted); min-width: 0; }
       .chips span { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: .15rem .55rem; font-family: var(--font-mono); font-size: .75rem; }
-      main { display: grid; grid-template-columns: 1fr 410px; gap: 1.25rem; padding: 1.5rem; max-width: 1400px; margin: 0 auto; }
+      main { display: grid; grid-template-columns: 1fr 300px; gap: 1.25rem; padding: 1.25rem 1.5rem; max-width: 1400px; margin: 0 auto; }
       main > * { min-width: 0; }
+      .deck { grid-column: 1 / -1; }
+      aside.inspector { display: flex; flex-direction: column; gap: 1.25rem; }
       @media (max-width: 1000px) { main { grid-template-columns: 1fr; padding: 1rem; } }
       .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem 1.2rem; }
       #keyboard svg.kb { width: 100%; height: auto; display: block; }
@@ -70,7 +83,7 @@
       input[type=range]::-moz-range-track { height: 4px; background: var(--panel-2); }
       input[type=range]::-moz-range-progress { height: 4px; background: var(--accent); }
       input[type=range]::-moz-range-thumb { width: 14px; height: 14px; background: var(--accent); border: 1px solid var(--bg); border-radius: 2px; }
-      .btns button:first-child { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 600; }
+      .btns button:first-child { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
       .card h2 { text-transform: uppercase; letter-spacing: .06em; }
       #editor .rt { border-top: 1px dashed var(--line); margin-top: .8rem; padding-top: .4rem; }
       #editor .btns { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
@@ -136,13 +149,7 @@
       #firmware .hint { color: var(--muted); font-size: .8rem; margin-top: .5rem; }
       #info dt { color: var(--muted); }
       #info dd { margin: 0; }
-      .tabs { display: flex; gap: .4rem; margin-bottom: -1.25rem; }
-      .tabs [role=tab] { flex: 1 1 auto; min-width: 0; padding: .5rem .15rem; font-size: .76rem; white-space: nowrap; border-radius: 10px 10px 0 0; border-bottom: 2px solid transparent; }
-      .tabs [role=tab][aria-selected=true] { border-color: var(--accent); background: var(--panel); color: var(--text); }
-      #keyboard { align-self: start; }
-      @media (min-width: 1001px) { #keyboard { position: sticky; top: 1rem; } }
-      @media (max-width: 700px) { .tabs { flex-wrap: wrap; } .tabs [role=tab] { flex: 1 1 30%; padding: .55rem .2rem; font-size: .85rem; } }
-      aside { display: flex; flex-direction: column; gap: 1.25rem; }
+      footer { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; padding: .7rem 1.5rem 1.25rem; max-width: 1400px; margin: 0 auto; color: var(--muted); font-size: .85rem; }
       details { margin: 0 1.5rem 1.5rem; }
       summary { color: var(--muted); cursor: pointer; padding: .6rem 0; }
       #frames { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: .8rem; font: 11px/1.6 var(--font-mono); max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
@@ -161,29 +168,48 @@
   </head>
   <body>
     <header>
-      <h1><b>Akko</b> 5075 V5 TMR</h1>
-      <div class="chips" id="chips">
-        <span id="model">не подключено</span>
-        <span id="fw">—</span>
-        <span id="profile">—</span>
-        <span id="rate">—</span>
-      </div>
-      <span id="status">Не подключено</span>
+      <h1 class="brand"><b>Akko</b> 5075 V5 TMR</h1>
+      <nav class="tabs" role="tablist" aria-label="Разделы настройки">
+        <button role="tab" id="tab-editor" aria-controls="editor" aria-selected="true" data-tab="editor">Ход</button>
+        <button role="tab" id="tab-socd" aria-controls="socd" aria-selected="false" tabindex="-1" data-tab="socd">SOCD</button>
+        <button role="tab" id="tab-light" aria-controls="light" aria-selected="false" tabindex="-1" data-tab="light">RGB</button>
+        <button role="tab" id="tab-system" aria-controls="system" aria-selected="false" tabindex="-1" data-tab="system">Система</button>
+        <button role="tab" id="tab-macro" aria-controls="macro" aria-selected="false" tabindex="-1" data-tab="macro">Макросы</button>
+        <button role="tab" id="tab-keymap" aria-controls="keymap" aria-selected="false" tabindex="-1" data-tab="keymap">Раскладка</button>
+        <button role="tab" id="tab-firmware" aria-controls="firmware" aria-selected="false" tabindex="-1" data-tab="firmware">Прошивка</button>
+      </nav>
       <button id="colormode" title="Окраска: значения хода / цвета подсветки" aria-pressed="false">ХОД</button>
       <button id="connect">Подключить</button>
+      <div class="statusline">
+        <span id="status">Не подключено</span>
+        <div class="chips" id="chips">
+          <span id="model">не подключено</span>
+          <span id="fw">—</span>
+          <span id="profile">—</span>
+          <span id="rate">—</span>
+        </div>
+      </div>
     </header>
     <main>
       <section class="card" id="keyboard" aria-label="Клавиатура"></section>
-      <aside>
-        <div class="tabs" role="tablist" aria-label="Разделы настройки">
-          <button role="tab" id="tab-editor" aria-controls="editor" aria-selected="true" data-tab="editor">01 ХОД</button>
-          <button role="tab" id="tab-socd" aria-controls="socd" aria-selected="false" tabindex="-1" data-tab="socd">02 SOCD</button>
-          <button role="tab" id="tab-light" aria-controls="light" aria-selected="false" tabindex="-1" data-tab="light">03 RGB</button>
-          <button role="tab" id="tab-system" aria-controls="system" aria-selected="false" tabindex="-1" data-tab="system">04 СИСТЕМА</button>
-          <button role="tab" id="tab-macro" aria-controls="macro" aria-selected="false" tabindex="-1" data-tab="macro">05 МАКРОСЫ</button>
-          <button role="tab" id="tab-keymap" aria-controls="keymap" aria-selected="false" tabindex="-1" data-tab="keymap">06 РАСКЛАДКА</button>
-          <button role="tab" id="tab-firmware" aria-controls="firmware" aria-selected="false" tabindex="-1" data-tab="firmware">07 ПРОШИВКА</button>
-        </div>
+      <aside class="inspector">
+        <section class="card" id="inspector" aria-label="Выбранная клавиша">
+          <h2 data-title>Нет клавиши</h2>
+          <div class="sub" data-sub>Выберите клавишу на клавиатуре</div>
+          <dl class="grid">
+            <dt>Слот</dt><dd data-slot>—</dd>
+            <dt>HID usage</dt><dd data-usage>—</dd>
+            <dt>Актуация</dt><dd data-act>—</dd>
+            <dt>RT</dt><dd data-rt>—</dd>
+          </dl>
+        </section>
+        <section class="card" id="info" hidden>
+          <dl class="grid">
+            <dt>Слотов карты</dt><dd id="keycount">—</dd>
+          </dl>
+        </section>
+      </aside>
+      <div class="deck">
         <section class="card" id="editor" role="tabpanel" aria-labelledby="tab-editor"></section>
         <section class="card" id="socd" role="tabpanel" aria-labelledby="tab-socd" hidden></section>
         <section class="card" id="light" role="tabpanel" aria-labelledby="tab-light" hidden></section>
@@ -191,13 +217,12 @@
         <section class="card" id="macro" role="tabpanel" aria-labelledby="tab-macro" hidden></section>
         <section class="card" id="keymap" role="tabpanel" aria-labelledby="tab-keymap" hidden></section>
         <section class="card" id="firmware" role="tabpanel" aria-labelledby="tab-firmware" hidden></section>
-        <section class="card" id="info" hidden>
-          <dl class="grid">
-            <dt>Слотов карты</dt><dd id="keycount">—</dd>
-          </dl>
-        </section>
-      </aside>
+      </div>
     </main>
+    <footer>
+      <span>Akko 5075 V5 TMR · магнитная клавиатура</span>
+      <span style="margin-left:auto">WebHID · Chromium</span>
+    </footer>
     <details id="diag" hidden>
       <summary>Диагностика обмена</summary>
       <div id="frames"></div>
