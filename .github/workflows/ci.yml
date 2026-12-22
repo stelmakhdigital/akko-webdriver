@@ -10,6 +10,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # fetch by branch name: this repo's server rejects fetch-by-SHA
+          ref: ${{ github.ref_name }}
+          fetch-depth: 1
       - uses: pnpm/action-setup@v4
         with:
           version: 10
