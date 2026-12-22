@@ -303,4 +303,9 @@
       пары action+delay, mouse_move 249), клиент getMacro/setMacro/clearMacro,
       mock постранично, вкладка «Макросы» (слоты 0–49 лениво, шаг-эдитор);
       64/64 тестов, run-6 чистый. НЕ проверено живьём: число слотов и clear
+- [x] Keymap/layers (0x09/0x89): GET `[89,0,255,page,layer]` ×8 = 512 Б (раньше
+      эхо из-за отсутствующего 255), SET per-slot quad + read-back; кодек
+      квадов (key/forbidden/macro/unknown), factory-матрица из J8,
+      вкладка «Раскладка» (слои 0–3, клик по клавише); 70/70, run-7 чистый.
+      Живая проверка чтения/записи — TODO
 

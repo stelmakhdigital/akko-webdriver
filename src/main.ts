@@ -7,6 +7,7 @@ import { createSocdPanel, type SnapPair } from './ui/socd'
 import { createLightPanel } from './ui/light'
 import { createSystemPanel } from './ui/system'
 import { createMacroPanel } from './ui/macro'
+import { createKeymapPanel } from './ui/keymap'
 import type { KbOption, SleepTime } from './protocol/client'
 import type { LightSetting } from './protocol/light'
 import { DEFAULT_RAW, KEYMAP } from './ui/model'
@@ -73,6 +74,10 @@ const view = renderKeyboard($('keyboard'), (key) => {
     return
   }
   view.select(key.slot)
+  if (activeTab === 'keymap') {
+    keymapPanel.select(key.slot)
+    return
+  }
   editor.show(key, state.stepMult)
 })
 const editor = createEditor($('editor'), {
@@ -184,10 +189,24 @@ const macro = createMacroPanel($('macro'), {
   },
 })
 
+const keymapPanel = createKeymapPanel($('keymap'), {
+  ready: () => state !== null,
+  load: (layer) => {
+    if (!state) throw new Error('нет устройства')
+    return state.client.getKeyMatrix(layer)
+  },
+  apply: (layer, slot, quad) => {
+    if (!state) throw new Error('нет устройства')
+    return state.client.setKeyMatrixQuad(layer, slot, quad)
+  },
+})
+
 // Right-column tabs: exactly one panel visible (Performance-style), arrow keys
 // move between tabs, Enter/Space activate via the native button behaviour.
+let activeTab = 'travel'
 const tabButtons = [...document.querySelectorAll<HTMLButtonElement>('.tabs [role=tab]')]
 function activateTab(btn: HTMLButtonElement, focus = false) {
+  activeTab = btn.dataset.tab!
   for (const b of tabButtons) {
     const on = b === btn
     b.setAttribute('aria-selected', String(on))
@@ -321,6 +340,7 @@ async function attach(kb: AkkoClient) {
     if (lightSetting) light.show(lightSetting)
     system.show(kbOpt, sleep, rate)
     void macro.load()
+    void keymapPanel.load()
     setStatus(DEMO ? 'Демо-режим (без клавиатуры)' : 'Подключено', 'ok')
 }
 

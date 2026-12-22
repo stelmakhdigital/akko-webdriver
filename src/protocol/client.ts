@@ -233,9 +233,37 @@ export class AkkoClient {
       throw new Error(`sleep verify failed: ${JSON.stringify(back)}`)
   }
 
-  async getKeyMatrixPage(page: number): Promise<Uint8Array> {
-    const r = await this.command(CMD.GET_KEYMATRIX, new Uint8Array([page]))
-    return r.subarray(1)
+  /** Read a whole 512-byte layer matrix: [89, hitboxMode=0, 255, page, layer]
+   *  x8 pages. A page that only echoes the request header is treated as zeros
+   *  (device did not answer with data). */
+  async getKeyMatrix(layer: number): Promise<Uint8Array> {
+    const out = new Uint8Array(512)
+    for (let page = 0; page < 8; page++) {
+      const req = new Uint8Array([0, 255, page, layer])
+      const r = await this.command(CMD.GET_KEYMATRIX, req, Checksum.BIT7, { acceptZero: true })
+      const echo = r[0] === CMD.GET_KEYMATRIX && r[1] === 0 && r[2] === 255 && r[3] === page && r[4] === layer
+      if (!echo) out.set(r.subarray(0, 64), page * 64)
+    }
+    return out
+  }
+
+  /** Write one slot quad: [09, layer, slot, 0, 0, last=1, seq=0, 0, q0..q3],
+   *  then read the layer back and verify the quad. */
+  async setKeyMatrixQuad(layer: number, slot: number, quad: readonly [number, number, number, number], opts: { settleMs?: number } = {}): Promise<void> {
+    if (slot < 0 || slot > 127) throw new Error(`slot ${slot} out of range 0..127`)
+    const f = new Uint8Array(64)
+    f[0] = CMD.SET_KEYMATRIX
+    f[1] = layer
+    f[2] = slot
+    f[5] = 1
+    f.set(quad, 8)
+    applyChecksum(f, Checksum.BIT7)
+    await this.t.sendFeature(f)
+    await new Promise((r) => setTimeout(r, opts.settleMs ?? 30))
+    const back = await this.getKeyMatrix(layer)
+    const got = back.subarray(slot * 4, slot * 4 + 4)
+    if (!quad.every((b, i) => got[i] === b))
+      throw new Error(`keymatrix verify failed at slot ${slot}: got [${[...got]}] want [${[...quad]}]`)
   }
 
   async getMacroSlot(slot: number): Promise<Uint8Array> {

@@ -1,4 +1,5 @@
 import type { FeatureTransport } from '../protocol/transport'
+import { FACTORY_MATRIX } from '../protocol/keymap'
 
 /** Replays recorded captures (research/captures/*.hex). One response queue
  *  per command byte; missing entries answer an all-zero report. */
@@ -52,6 +53,8 @@ export class MagnetismMockTransport implements FeatureTransport {
   private rateEnum = 0
   /** macro pages: slot -> 5 chunks of 56 B (GET reads them back at offset 0) */
   private macroPages = new Map<number, Uint8Array[]>()
+  /** layer matrices, seeded from the factory matrix */
+  private keyMatrices = new Map<number, Uint8Array>()
 
   /** KEYMODE is 1 byte per slot; every travel/snap/flag param is u16. */
   private width(param: number): number {
@@ -115,6 +118,12 @@ export class MagnetismMockTransport implements FeatureTransport {
       this.pic.set(data.subarray(8, 64).subarray(0, Math.min(size, this.pic.length - page * 56)), page * 56)
       return
     }
+    if (data[0] === 0x09) {
+      // keymatrix quad: [09, layer, slot, 0, 0, last, seq, 0, q0..q3]
+      const m = this.keyMatrix(data[1]!)
+      m.set(data.subarray(8, 12), data[2]! * 4)
+      return
+    }
     if (data[0] !== 0x65) return
     const param = data[1]!
     const mode = data[2]!
@@ -129,6 +138,15 @@ export class MagnetismMockTransport implements FeatureTransport {
       const off = slot * this.width(param)
       store.set(data.subarray(5, 5 + this.width(param)), off)
     }
+  }
+
+  private keyMatrix(layer: number): Uint8Array {
+    let m = this.keyMatrices.get(layer)
+    if (!m) {
+      m = FACTORY_MATRIX.slice()
+      this.keyMatrices.set(layer, m)
+    }
+    return m
   }
 
   async readFeature(): Promise<Uint8Array> {
@@ -157,6 +175,10 @@ export class MagnetismMockTransport implements FeatureTransport {
         out[8 + i * 2] = v & 0xff
         out[9 + i * 2] = v >> 8
       }
+    }
+    if (req[0] === 0x89) {
+      // keymatrix page: request [89, 0, 255, page, layer]
+      out.set(this.keyMatrix(req[4]!).subarray(req[3]! * 64, req[3]! * 64 + 64))
     }
     if (req[0] === 0x8b) {
       // macro page: request [8b, slot, page], chunk at offset 0
