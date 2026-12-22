@@ -9,11 +9,11 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          # fetch by branch name: this repo's server rejects fetch-by-SHA
-          ref: ${{ github.ref_name }}
-          fetch-depth: 1
+      # Repo uses SHA-256 objects; actions/checkout inits sha1 and fails.
+      # Manual checkout with the right object format instead.
+      - run: git init --object-format=sha256
+      - run: git remote add origin https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
+      - run: git fetch --depth=1 origin ${{ github.ref_name }} && git checkout FETCH_HEAD
       - uses: pnpm/action-setup@v4
         with:
           version: 10
