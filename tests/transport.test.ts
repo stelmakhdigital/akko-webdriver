@@ -97,7 +97,7 @@ describe('transport without reportInfos (older Chromium builds)', () => {
       collections: [
         { usagePage: 0x01, usage: 0x06, reportIds: [1] },
         { usagePage: 0xffff, usage: 0x01, reportIds: [5] },
-        { usagePage: 0xffff, usage: 0x02, reportIds: [] },
+        { usagePage: 0xffff, usage: 0x02 },
       ],
       open() { return Promise.resolve() },
       async close() {},

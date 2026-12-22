@@ -90,7 +90,7 @@ export class WebHidTransport implements FeatureTransport {
   private reportId(): number {
     // The vendor feature report has no ID -> 0. If the collection ever
     // exposes one, use it.
-    return this.coll.reportIds[0] ?? 0
+    return this.coll.reportIds?.[0] ?? 0
   }
 
   private reportSize(): number {
@@ -106,6 +106,7 @@ export class WebHidTransport implements FeatureTransport {
 
   async readFeature(): Promise<Uint8Array> {
     const view = await this.dev.getFeatureReport(this.reportId(), this.reportSize())
+    if (!view) throw new Error('getFeatureReport returned nothing')
     let b = new Uint8Array(view.buffer, view.byteOffset, view.byteLength)
     // Defensive: if the stack ever prefixes the report ID (65B starting 0),
     // strip it; otherwise take the first 64 bytes as-is.

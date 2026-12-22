@@ -46,6 +46,12 @@ async function connect({ reconnectOnly = false } = {}) {
     setStatus('Подключено', 'ok')
   } catch (e) {
     setStatus(e instanceof Error ? e.message : String(e), 'err')
+    if (e instanceof Error) {
+      const diag = $('diag') as HTMLDetailsElement
+      diag.hidden = false
+      diag.open = true
+      logFrame({ dir: 'tx', hex: 'ERR ' + (e.stack ?? e.message).slice(0, 400) })
+    }
   } finally {
     btn.disabled = false
   }
