@@ -93,10 +93,21 @@
       #light .chk { display: flex; gap: .4rem; align-items: center; font-size: .85rem; color: var(--muted); padding-bottom: .4rem; }
       #light .btns { display: flex; gap: .6rem; margin-top: .8rem; }
       #light .btns button { border-color: var(--accent-dim); }
+      #macro h2 { margin: 0 0 .4rem; font-size: 1.05rem; }
+      #macro .row2 { display: flex; gap: .8rem; }
+      #macro .row2 .fld { flex: 1; }
+      #macro .fld { display: grid; gap: .2rem; font-size: .85rem; color: var(--muted); margin-bottom: .5rem; }
+      #macro select, #macro input[type=number] { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: .35rem .5rem; min-height: 32px; }
+      #macro .steps { display: flex; flex-direction: column; gap: .35rem; margin: .6rem 0; }
+      #macro .step { display: flex; justify-content: space-between; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: .4rem .6rem; font-size: .9rem; }
+      #macro .step button { padding: .15rem .7rem; color: var(--err); }
+      #macro .addform { border-top: 1px solid var(--line); padding-top: .6rem; }
+      #macro .btns { display: flex; gap: .6rem; margin-top: .6rem; }
+      #macro .hint { color: var(--muted); font-size: .8rem; margin-top: .5rem; }
       #info dt { color: var(--muted); }
       #info dd { margin: 0; }
       .tabs { display: flex; gap: .4rem; margin-bottom: -1.25rem; }
-      .tabs [role=tab] { flex: 1; padding: .55rem .4rem; border-radius: 10px 10px 0 0; border-bottom: 2px solid transparent; }
+      .tabs [role=tab] { flex: 1 1 0; min-width: 0; padding: .55rem .2rem; font-size: .85rem; border-radius: 10px 10px 0 0; border-bottom: 2px solid transparent; }
       .tabs [role=tab][aria-selected=true] { border-color: var(--accent); background: var(--panel); color: var(--text); }
       #keyboard { align-self: start; }
       @media (min-width: 1001px) { #keyboard { position: sticky; top: 1rem; } }
@@ -134,13 +145,15 @@
         <div class="tabs" role="tablist" aria-label="Разделы настройки">
           <button role="tab" id="tab-editor" aria-controls="editor" aria-selected="true" data-tab="editor">Ход</button>
           <button role="tab" id="tab-socd" aria-controls="socd" aria-selected="false" tabindex="-1" data-tab="socd">SOCD</button>
-          <button role="tab" id="tab-light" aria-controls="light" aria-selected="false" tabindex="-1" data-tab="light">Подсветка</button>
+          <button role="tab" id="tab-light" aria-controls="light" aria-selected="false" tabindex="-1" data-tab="light">RGB</button>
           <button role="tab" id="tab-system" aria-controls="system" aria-selected="false" tabindex="-1" data-tab="system">Система</button>
+          <button role="tab" id="tab-macro" aria-controls="macro" aria-selected="false" tabindex="-1" data-tab="macro">Макросы</button>
         </div>
         <section class="card" id="editor" role="tabpanel" aria-labelledby="tab-editor"></section>
         <section class="card" id="socd" role="tabpanel" aria-labelledby="tab-socd" hidden></section>
         <section class="card" id="light" role="tabpanel" aria-labelledby="tab-light" hidden></section>
         <section class="card" id="system" role="tabpanel" aria-labelledby="tab-system" hidden></section>
+        <section class="card" id="macro" role="tabpanel" aria-labelledby="tab-macro" hidden></section>
         <section class="card" id="info" hidden>
           <dl class="grid">
             <dt>Слотов карты</dt><dd id="keycount">—</dd>

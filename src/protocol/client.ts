@@ -1,6 +1,7 @@
 import { CMD, Checksum, type Cmd } from './commands'
 import { applyChecksum } from './checksum'
 import { decodeLight, encodeLight, type LightSetting } from './light'
+import { decodeMacro, encodeMacro, type Macro, type MacroEvent } from './macro'
 import type { FeatureTransport } from './transport'
 
 const REPORT_LEN = 64
@@ -240,6 +241,67 @@ export class AkkoClient {
   async getMacroSlot(slot: number): Promise<Uint8Array> {
     const r = await this.command(CMD.GET_MACRO, new Uint8Array([slot]))
     return r
+  }
+
+  /** Read a macro slot: 4 pages [8b, slot, page], stop at an all-zero page
+   *  (empty slot / end of data), then decode. */
+  async getMacro(slot: number): Promise<Macro> {
+    const pages: Uint8Array[] = []
+    for (let p = 0; p < 4; p++) {
+      const r = await this.command(CMD.GET_MACRO, new Uint8Array([slot, p]), Checksum.BIT7, { acceptZero: true })
+      if (r.every((b) => b === 0)) break
+      pages.push(r)
+    }
+    const flat = new Uint8Array(pages.reduce((a, p) => a + p.length, 0))
+    let off = 0
+    for (const p of pages) {
+      flat.set(p, off)
+      off += p.length
+    }
+    return decodeMacro(flat)
+  }
+
+  /** Write a macro: 56-byte chunks [0b, slot, page, 56, last], only chunks
+   *  with data (official behaviour). Empty macros are a no-op here — use
+   *  clearMacro to erase a slot. */
+  async setMacro(
+    slot: number,
+    events: MacroEvent[],
+    repeatCount = 0,
+    { settleMs = 60 }: { settleMs?: number } = {},
+  ): Promise<void> {
+    const buf = encodeMacro(events, repeatCount)
+    const chunks: number[] = []
+    for (let p = 0; p < 5; p++)
+      if (buf.subarray(p * 56, p * 56 + 56).some((b) => b !== 0)) chunks.push(p)
+    if (chunks.length === 0) throw new Error('empty macro: use clearMacro to erase a slot')
+    for (const [idx, p] of chunks.entries()) {
+      const f = new Uint8Array(REPORT_LEN)
+      f[0] = CMD.SET_MACRO
+      f[1] = slot
+      f[2] = p
+      f[3] = 56
+      f[4] = idx === chunks.length - 1 ? 1 : 0
+      f.fill(0, 5, REPORT_LEN)
+      f.set(buf.subarray(p * 56, p * 56 + 56), 8)
+      applyChecksum(f, Checksum.BIT7)
+      await this.t.sendFeature(f)
+      await new Promise((s) => setTimeout(s, settleMs))
+    }
+  }
+
+  /** Erase a slot: one zero chunk (page 0, last=1). Device behaviour on
+   *  clear is unverified on hardware — the official app never sends it. */
+  async clearMacro(slot: number, { settleMs = 60 }: { settleMs?: number } = {}): Promise<void> {
+    const f = new Uint8Array(REPORT_LEN)
+    f[0] = CMD.SET_MACRO
+    f[1] = slot
+    f[2] = 0
+    f[3] = 56
+    f[4] = 1
+    applyChecksum(f, Checksum.BIT7)
+    await this.t.sendFeature(f)
+    await new Promise((s) => setTimeout(s, settleMs))
   }
 
   /** Per-key magnetic parameter array (u16, UI-units — see magnetRawToMm).

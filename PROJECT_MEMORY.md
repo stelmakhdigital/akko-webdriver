@@ -298,5 +298,9 @@
       на клавишах с кастомным RT (isCustomRt), токены --cap/--kb-text/--kb-val;
       run-4 без регрессий (axe 0, hscroll 0, контраст 18/18), 57/57 тестов. 87aae1c.
 - [x] Косметика: русские подписи sleep (Сон · провод/BT, Глубокий сон), h1 в одну
-      строку, подпись «RT изменён» у легенды; run-5 чистый (axe 0, hscroll 0)
+      строку, подпись «RT изменён» у легенды; run-5 чистый (axe 0, hscroll 0). 83aa89f.
+- [x] Макросы (0x0B/0x8B): кодек macro.ts (buffToMacroEvents/macroEventToByte,
+      пары action+delay, mouse_move 249), клиент getMacro/setMacro/clearMacro,
+      mock постранично, вкладка «Макросы» (слоты 0–49 лениво, шаг-эдитор);
+      64/64 тестов, run-6 чистый. НЕ проверено живьём: число слотов и clear
 

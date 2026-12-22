@@ -50,6 +50,8 @@ export class MagnetismMockTransport implements FeatureTransport {
   private kbOpt = new Uint8Array([0x86, 0, 0, 0, 0, 0])
   private sleep = [120, 120, 780, 780]
   private rateEnum = 0
+  /** macro pages: slot -> 5 chunks of 56 B (GET reads them back at offset 0) */
+  private macroPages = new Map<number, Uint8Array[]>()
 
   /** KEYMODE is 1 byte per slot; every travel/snap/flag param is u16. */
   private width(param: number): number {
@@ -81,6 +83,13 @@ export class MagnetismMockTransport implements FeatureTransport {
 
   async sendFeature(data: Uint8Array): Promise<void> {
     this.sent.push(new Uint8Array(data))
+    if (data[0] === 0x0b) {
+      // macro chunk: [0b, slot, page, 56, last] + 56 B at byte 8
+      const pages = this.macroPages.get(data[1]!) ?? Array.from({ length: 5 }, () => new Uint8Array(56))
+      pages[data[2]!] = new Uint8Array(data.subarray(8, 64))
+      this.macroPages.set(data[1]!, pages)
+      return
+    }
     if (data[0] === 0x07) {
       this.led = new Uint8Array(64)
       this.led.set(data.subarray(0, 8), 0)
@@ -148,6 +157,11 @@ export class MagnetismMockTransport implements FeatureTransport {
         out[8 + i * 2] = v & 0xff
         out[9 + i * 2] = v >> 8
       }
+    }
+    if (req[0] === 0x8b) {
+      // macro page: request [8b, slot, page], chunk at offset 0
+      const chunk = this.macroPages.get(req[1]!)?.[req[2]!]
+      if (chunk) out.set(chunk, 0)
     }
     if (req[0] === 0x83) {
       out[0] = 0x83

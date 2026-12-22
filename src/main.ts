@@ -6,6 +6,7 @@ import { createEditor } from './ui/editor'
 import { createSocdPanel, type SnapPair } from './ui/socd'
 import { createLightPanel } from './ui/light'
 import { createSystemPanel } from './ui/system'
+import { createMacroPanel } from './ui/macro'
 import type { KbOption, SleepTime } from './protocol/client'
 import type { LightSetting } from './protocol/light'
 import { DEFAULT_RAW, KEYMAP } from './ui/model'
@@ -167,6 +168,22 @@ const system = createSystemPanel($('system'), {
   },
 })
 
+const macro = createMacroPanel($('macro'), {
+  ready: () => state !== null,
+  load: (slot) => {
+    if (!state) throw new Error('нет устройства')
+    return state.client.getMacro(slot)
+  },
+  save: (slot, events, repeat) => {
+    if (!state) throw new Error('нет устройства')
+    return state.client.setMacro(slot, events, repeat)
+  },
+  clear: (slot) => {
+    if (!state) throw new Error('нет устройства')
+    return state.client.clearMacro(slot)
+  },
+})
+
 // Right-column tabs: exactly one panel visible (Performance-style), arrow keys
 // move between tabs, Enter/Space activate via the native button behaviour.
 const tabButtons = [...document.querySelectorAll<HTMLButtonElement>('.tabs [role=tab]')]
@@ -303,6 +320,7 @@ async function attach(kb: AkkoClient) {
     view.setMarked(new Set(pairs.flatMap((p) => [p.a, p.b])))
     if (lightSetting) light.show(lightSetting)
     system.show(kbOpt, sleep, rate)
+    void macro.load()
     setStatus(DEMO ? 'Демо-режим (без клавиатуры)' : 'Подключено', 'ok')
 }
 
