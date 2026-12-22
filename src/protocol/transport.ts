@@ -28,14 +28,9 @@ export function pickVendorCollection(
 ): HIDDeviceCollection | undefined {
   const infos = (c: HIDDeviceCollection) => c.reportInfos ?? []
   const vendor = dev.collections.filter((c) => c.usagePage === 0xffff)
-  return (
-    vendor.find((c) =>
-      infos(c).some((r) => r.type === 'feature' && r.reportSize >= 64),
-    ) ??
-    vendor.find((c) => (c.reportIds?.[0] ?? 0) === 0 && c.usage === 0x02) ??
-    vendor.find((c) => (c.reportIds?.[0] ?? 0) === 0) ??
-    vendor[0]
-  )
+  return vendor.find((c) =>
+    infos(c).some((r) => r.type === 'feature' && r.reportSize >= 64),
+  ) ?? vendor.find((c) => c.usage === 0x02)
 }
 
 export class WebHidTransport implements FeatureTransport {
@@ -183,16 +178,18 @@ export const hex = (b: Uint8Array): string =>
 
 /** One-line capability fingerprint for diagnostics on exotic WebHID builds. */
 export function hidFingerprint(dev: HIDDevice): string {
+  const proto = Object.getPrototypeOf(dev) as object
   return [
-    navigator.userAgent.slice(0, 48),
+    navigator.userAgent.slice(0, 130),
     `gfr=${typeof dev.getFeatureReport}`,
     `recv=${typeof dev.receiveReport}`,
+    `devProto=[${Object.getOwnPropertyNames(proto).join(' ')}]`,
     `coll=[${dev.collections
       .map(
         (c) =>
-          `${c.usagePage.toString(16)}:${c.usage.toString(16)}${
-            c.reportIds ? '/' + c.reportIds.join('') : ''
-          }`,
+          `${c.usagePage.toString(16)}:${c.usage.toString(16)}/${
+            c.reportIds ? c.reportIds.join('') || 'none' : '?'
+          }/${c.reportInfos ? 'ri' : '-'}`,
       )
       .join(' ')}]`,
   ].join(' | ')
