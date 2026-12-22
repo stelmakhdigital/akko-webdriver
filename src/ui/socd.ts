@@ -25,12 +25,16 @@ export interface SocdPanel {
 export function createSocdPanel(host: HTMLElement, h: SocdHooks): SocdPanel {
   host.innerHTML = `
     <h2>SOCD / Snap-пара</h2>
-    <div class="hint">Две клавиши «быстрой остановки» (A/D, W/S…): свежее нажатие
-      гасит удерживаемое. Пары записываются в KEYMODE+SNAP, проверка чтением.</div>
-    <div class="btns"><button data-add>Создать пару</button>
-      <button data-cancel hidden>Отмена</button></div>
-    <div class="hint" data-status></div>
-    <div data-pairs class="pairs"></div>
+    <div class="cols">
+      <div class="col">
+        <div class="hint">Две клавиши «быстрой остановки» (A/D, W/S…): свежее нажатие
+          гасит удерживаемое. Пары записываются в KEYMODE+SNAP, проверка чтением.</div>
+        <div class="btns"><button data-add>Создать пару</button>
+          <button data-cancel hidden>Отмена</button></div>
+        <div class="hint" data-status></div>
+      </div>
+      <div class="col"><div data-pairs class="pairs"></div></div>
+    </div>
   `
   const q = (s: string) => host.querySelector<HTMLElement>(s)!
   const add = q('[data-add]') as HTMLButtonElement

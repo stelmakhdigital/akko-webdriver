@@ -37,15 +37,21 @@ function sleepSelect(host: HTMLElement, key: string, label: string, lo: number, 
 export function createSystemPanel(host: HTMLElement, h: SystemHooks) {
   host.innerHTML = `
     <h2>Система</h2>
-    <label class="fld"><span>Частота опроса</span><select data-rate></select></label>
-    <div class="btns"><button data-rateapply>Применить частоту</button></div>
-    <div class="chkrow">
-      <label class="chk"><input type="checkbox" data-winlock><span>Блокировка Win</span></label>
-      <label class="chk"><input type="checkbox" data-wasd><span>WASD ↔ стрелки</span></label>
+    <div class="cols">
+      <div class="col">
+        <label class="fld"><span>Частота опроса</span><select data-rate></select></label>
+        <div class="btns"><button data-rateapply>Применить частоту</button></div>
+        <div class="chkrow">
+          <label class="chk"><input type="checkbox" data-winlock><span>Блокировка Win</span></label>
+          <label class="chk"><input type="checkbox" data-wasd><span>WASD ↔ стрелки</span></label>
+        </div>
+        <label class="fld"><span>Стабильность RT</span><select data-rtstab></select></label>
+        <div class="btns"><button data-optapply>Применить опции</button></div>
+      </div>
+      <div class="col">
+        <div class="hint" data-msg></div>
+      </div>
     </div>
-    <label class="fld"><span>Стабильность RT</span><select data-rtstab></select></label>
-    <div class="btns"><button data-optapply>Применить опции</button></div>
-    <div class="hint" data-msg></div>
   `
   const q = <T extends HTMLElement = HTMLElement>(s: string) => host.querySelector<T>(s)
   const rateSel = q<HTMLSelectElement>('[data-rate]')!
@@ -69,7 +75,7 @@ export function createSystemPanel(host: HTMLElement, h: SystemHooks) {
 
   const sleepBox = document.createElement('div')
   sleepBox.className = 'sleepbox'
-  host.insertBefore(sleepBox, msg)
+  msg.parentElement!.insertBefore(sleepBox, msg)
   const s24 = sleepSelect(sleepBox, 'sleep24', 'Сон · провод', 1, 60)
   const sBt = sleepSelect(sleepBox, 'sleepBt', 'Сон · BT', 1, 60)
   const sDeep = sleepSelect(sleepBox, 'deepBt', 'Глубокий сон · BT', 10, 60)

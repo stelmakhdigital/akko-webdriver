@@ -106,6 +106,12 @@
       input[type=range]::-moz-range-thumb { width: 14px; height: 14px; background: var(--accent); border: 1px solid var(--bg); border-radius: 2px; }
       .btns button:first-child { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
       .card h2 { text-transform: uppercase; letter-spacing: .06em; }
+      .deck .card h2 { border-left: 3px solid var(--accent); padding-left: .6rem; margin-bottom: 1rem; }
+      .deck .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+      @media (max-width: 700px) { .deck .cols { grid-template-columns: 1fr; } }
+      .deck .cols > .col { min-width: 0; }
+      .deck select { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: .35rem .5rem; min-height: 32px; width: 100%; }
+      .deck .fld { display: grid; gap: .2rem; font-size: .85rem; color: var(--muted); margin-bottom: .5rem; }
       #editor .rt { display: contents; }
       #editor .btns { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
       #editor .slider input, #light .slider input { height: 24px; }
