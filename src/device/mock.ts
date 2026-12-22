@@ -44,6 +44,12 @@ export class MagnetismMockTransport implements FeatureTransport {
   private mem = new Map<number, Uint8Array>()
   /** user picture: RGB per slot (GET 0x8c / SET 0x0c) */
   private pic = new Uint8Array(128 * 3)
+  /** demo/system stores: LEDPARAM frame (bytes 1..7), KBOPTION bytes 1..5,
+   *  sleep u16s at 8..15, report-rate enum */
+  private led = new Uint8Array([0x87, 1, 2, 4, 1, 0x04, 0xff, 0x00])
+  private kbOpt = new Uint8Array([0x86, 0, 0, 0, 0, 0])
+  private sleep = [120, 120, 780, 780]
+  private rateEnum = 0
 
   /** KEYMODE is 1 byte per slot; every travel/snap/flag param is u16. */
   private width(param: number): number {
@@ -75,6 +81,24 @@ export class MagnetismMockTransport implements FeatureTransport {
 
   async sendFeature(data: Uint8Array): Promise<void> {
     this.sent.push(new Uint8Array(data))
+    if (data[0] === 0x07) {
+      this.led = new Uint8Array(64)
+      this.led.set(data.subarray(0, 8), 0)
+      this.led[0] = 0x87
+      return
+    }
+    if (data[0] === 0x06) {
+      this.kbOpt.set(data.subarray(1, 6), 1)
+      return
+    }
+    if (data[0] === 0x12) {
+      for (let i = 0; i < 4; i++) this.sleep[i] = data[8 + i * 2]! | (data[9 + i * 2]! << 8)
+      return
+    }
+    if (data[0] === 0x03) {
+      this.rateEnum = data[2]!
+      return
+    }
     if (data[0] === 0x0c) {
       // user picture page: [0c,layer,255,page,size,sizeHi] + 56 B at byte page*56
       const page = data[3]!
@@ -105,6 +129,29 @@ export class MagnetismMockTransport implements FeatureTransport {
       const param = req[1]!
       const page = req[3]!
       out.set(this.bytes(param).subarray(page * 64, Math.min(page * 64 + 64, this.slots * this.width(param))))
+    }
+    if (req[0] === 0x8f) {
+      out[0] = 0x8f
+      out.set([0xd8, 0x0e, 0, 0], 1) // model id 3800 LE
+      out[7] = 1298 & 0xff
+      out[8] = 1298 >> 8
+    }
+    if (req[0] === 0x85) {
+      out[0] = 0x82
+      out[1] = 0
+    }
+    if (req[0] === 0x87) out.set(this.led, 0)
+    if (req[0] === 0x86) out.set(this.kbOpt, 0)
+    if (req[0] === 0x92) {
+      out[0] = 0x92
+      for (const [i, v] of this.sleep.entries()) {
+        out[8 + i * 2] = v & 0xff
+        out[9 + i * 2] = v >> 8
+      }
+    }
+    if (req[0] === 0x83) {
+      out[0] = 0x83
+      out[2] = this.rateEnum
     }
     if (req[0] === 0x8c) {
       // picture page: request [8c,layer,255,page]

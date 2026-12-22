@@ -42,7 +42,7 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
     </div>
     <div class="colorrow" data-colorrow hidden>
       <span>Цвет подсветки</span>
-      <input type="color" data-pic>
+      <input type="color" data-pic aria-label="Цвет подсветки клавиши">
       <button data-picapply>Записать</button>
     </div>
     <div class="hint" data-msg></div>
@@ -61,6 +61,7 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
     const out = box.querySelector('output')!
     const input = document.createElement('input')
     input.type = 'range'
+    input.setAttribute('aria-label', box.querySelector('span')!.textContent ?? which)
     input.min = String(minMm)
     input.max = String(maxMm)
     input.step = '0.005'

@@ -281,5 +281,14 @@
 - [x] Этап 2.7: система (KBOPTION/sleep/report; GET_BATTERY был ошибкой→GET_REPORT)
 - [ ] Живые прогоны 2.3/2.4/2.7 в Chromium (snap-пара, эффект «Своя картинка», сон/частота)
 - [ ] Keymap/layers (0x89 эхо — тупик), macros 0x0B/0x8B, knob — в roadmap.md
-- [ ] Коммиты 2.2..2.7 — жду разрешения (53 теста зелёные)
+- [x] Коммиты 2.2..2.7 — baseline 2d589b1 (один коммит, 53 теста)
+- [x] Демо-режим ?demo=1 на MagnetismMockTransport (инфо/LED/KBOPTION/sleep/report)
+      — замеры без железа; 56/56 тестов. Незакоммичено: demo + playwright в devDeps
+- [x] UI-ревью «до»: ui-review/run-1 (375/768/1440): axe label critical, hscroll
+      573/1455, шрифт 7–8px, цели <24px, нет reduced-motion; контраст 37/37 OK
+- [x] UI-доводка Wooting Hub (этап 4), раунд А (фонд, выбран 2026-12-23):
+      ui-review/run-2 vs run-1: axe 1 critical → 0, hscroll 573/1455 → 0,
+      tiny_font 108 → 0, small_target 15 → 0, reduced-motion/contrast добавлены;
+      контраст 33/33 (было 37 — скрытые строки не рендерятся). Баги: [hidden]
+      перебивался display:grid; SVG-значения 7→12px, скрыты <700px. Незакоммичено.
 

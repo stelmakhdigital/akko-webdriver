@@ -22,9 +22,9 @@ export function createLightPanel(host: HTMLElement, h: LightHooks) {
     <label class="fld"><span>Эффект</span><select data-type></select></label>
     <label class="fld" data-optrow><span>Вариант</span><select data-option></select></label>
     <div class="slider"><span>Скорость</span><output data-out-speed></output>
-      <input type="range" min="0" max="4" step="1" data-speed></div>
+      <input type="range" min="0" max="4" step="1" data-speed aria-label="Скорость эффекта"></div>
     <div class="slider"><span>Яркость</span><output data-out-bright></output>
-      <input type="range" min="0" max="4" step="1" data-bright></div>
+      <input type="range" min="0" max="4" step="1" data-bright aria-label="Яркость эффекта"></div>
     <div class="row2">
       <label class="fld" data-rgbrow><span>Цвет</span><input type="color" data-rgb value="#00ff00"></label>
       <label class="chk" data-dazzlerow><input type="checkbox" data-dazzle><span>Радужный</span></label>

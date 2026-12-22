@@ -12,10 +12,14 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "eslint": "^9",
+    "playwright": "^1",
     "puppeteer": "^26.3.0",
     "typescript-eslint": "^8",
     "vite": "^6",
     "vitest": "^3",
     "yauzl": "^3.4.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["esbuild"]
   }
 }

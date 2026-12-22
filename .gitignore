@@ -11,3 +11,4 @@ dist/
 *.tsbuildinfo
 *.png
 chrome-hid-policy/
+ui-review/

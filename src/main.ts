@@ -1,4 +1,5 @@
 import { AkkoClient, MagnetParam, magnetStepMultiplier } from './protocol/client'
+import { MagnetismMockTransport } from './device/mock'
 import { LoggingTransport, WebHidTransport, hidFingerprint } from './protocol/transport'
 import { renderKeyboard } from './ui/keyboard'
 import { createEditor } from './ui/editor'
@@ -193,21 +194,63 @@ async function writeChanges(
   view.update(state.live[MagnetParam.Trigger]!, state.stepMult)
 }
 
+/** Demo mode (?demo=1): no hardware — drive the whole UI from the stateful
+ *  mock seeded with plausible factory values, so screenshots/reviews work
+ *  without a keyboard. */
+const DEMO = new URLSearchParams(location.search).has('demo')
+
+function makeDemoClient(): AkkoClient {
+  const t = new MagnetismMockTransport(128)
+  const varied = (base: number, span: number) => {
+    const a = new Uint16Array(128)
+    for (let i = 0; i < 128; i++) a[i] = base + ((i * 37) % span)
+    return a
+  }
+  t.setInitial(MagnetParam.Trigger, varied(180, 480))
+  t.setInitial(MagnetParam.Release, varied(180, 480))
+  t.setInitial(MagnetParam.RtTrigger, varied(10, 40))
+  t.setInitial(MagnetParam.RtRelease, varied(10, 40))
+  t.setInitial(MagnetParam.Deadzone, varied(10, 20))
+  const snap = new Uint16Array(128).fill(0xffff)
+  t.setInitial(MagnetParam.Snap, snap)
+  return new AkkoClient(t)
+}
+
 async function connect({ reconnectOnly = false } = {}) {
   const btn = $('connect') as HTMLButtonElement
   setStatus('Подключение…')
   btn.disabled = true
   try {
-    let raw: WebHidTransport | null = null
-    if (reconnectOnly) raw = await WebHidTransport.reconnect()
-    else raw = (await WebHidTransport.reconnect()) ?? (await WebHidTransport.request())
-    if (!raw) {
+    const kb = DEMO ? makeDemoClient() : await connectReal(reconnectOnly)
+    if (!kb) {
       setStatus('Не подключено')
       return
     }
-    const t = new LoggingTransport(raw, logFrame)
-    logFrame({ dir: 'tx', hex: 'ENV ' + hidFingerprint(raw.device) })
-    const kb = new AkkoClient(t)
+    await attach(kb)
+  } catch (e) {
+    setStatus(e instanceof Error ? e.message : String(e), 'err')
+    if (e instanceof Error) {
+      const diag = $('diag') as HTMLDetailsElement
+      diag.hidden = false
+      diag.open = true
+      logFrame({ dir: 'tx', hex: 'ERR ' + (e.stack ?? e.message).slice(0, 400) })
+    }
+  } finally {
+    btn.disabled = false
+  }
+}
+
+async function connectReal(reconnectOnly: boolean): Promise<AkkoClient | null> {
+  const raw = reconnectOnly
+    ? await WebHidTransport.reconnect()
+    : ((await WebHidTransport.reconnect()) ?? (await WebHidTransport.request()))
+  if (!raw) return null
+  const t = new LoggingTransport(raw, logFrame)
+  logFrame({ dir: 'tx', hex: 'ENV ' + hidFingerprint(raw.device) })
+  return new AkkoClient(t)
+}
+
+async function attach(kb: AkkoClient) {
     const i = await kb.getInfo()
 
     const step = magnetStepMultiplier(i.fwVersion)
@@ -233,19 +276,7 @@ async function connect({ reconnectOnly = false } = {}) {
     view.setMarked(new Set(pairs.flatMap((p) => [p.a, p.b])))
     if (lightSetting) light.show(lightSetting)
     system.show(kbOpt, sleep, rate)
-
-    setStatus('Подключено', 'ok')
-  } catch (e) {
-    setStatus(e instanceof Error ? e.message : String(e), 'err')
-    if (e instanceof Error) {
-      const diag = $('diag') as HTMLDetailsElement
-      diag.hidden = false
-      diag.open = true
-      logFrame({ dir: 'tx', hex: 'ERR ' + (e.stack ?? e.message).slice(0, 400) })
-    }
-  } finally {
-    btn.disabled = false
-  }
+    setStatus(DEMO ? 'Демо-режим (без клавиатуры)' : 'Подключено', 'ok')
 }
 
 $('connect').addEventListener('click', () => void connect())
