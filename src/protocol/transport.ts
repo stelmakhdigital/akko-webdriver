@@ -104,9 +104,40 @@ export class WebHidTransport implements FeatureTransport {
     await this.dev.sendFeatureReport(this.reportId(), data as BufferSource)
   }
 
+  /** Read the answer to the last request.
+   *  1) Standard path: getFeatureReport (= GET_REPORT control transfer) — works
+   *     on real Chrome/Edge.
+   *  2) Fallback for non-standard WebHID builds without getFeatureReport: wait
+   *     for an input report (some stacks surface the answer via the input
+   *     endpoint / receiveReport instead). */
   async readFeature(): Promise<Uint8Array> {
-    const view = await this.dev.getFeatureReport(this.reportId(), this.reportSize())
-    if (!view) throw new Error('getFeatureReport returned nothing')
+    if (typeof this.dev.getFeatureReport === 'function') {
+      const view = await this.dev.getFeatureReport(this.reportId(), this.reportSize())
+      if (!view) throw new Error('getFeatureReport returned nothing')
+      return this.normalize(view)
+    }
+    if (this.dev.receiveReport) {
+      const v = await this.dev.receiveReport()
+      if (v) return this.normalize(v)
+      throw new Error('receiveReport: no data')
+    }
+    const v = await new Promise<DataView | undefined>((res) => {
+      const t = setTimeout(() => {
+        this.dev.removeEventListener('inputreport', h)
+        res(undefined)
+      }, 1200)
+      const h = (e: Event) => {
+        clearTimeout(t)
+        this.dev.removeEventListener('inputreport', h)
+        res((e as HIDInputReportEvent).data)
+      }
+      this.dev.addEventListener('inputreport', h)
+    })
+    if (!v) throw new Error('no getFeatureReport and no input report answer')
+    return this.normalize(v)
+  }
+
+  private normalize(view: DataView): Uint8Array {
     let b = new Uint8Array(view.buffer, view.byteOffset, view.byteLength)
     // Defensive: if the stack ever prefixes the report ID (65B starting 0),
     // strip it; otherwise take the first 64 bytes as-is.
@@ -149,3 +180,20 @@ export class LoggingTransport implements FeatureTransport {
 
 export const hex = (b: Uint8Array): string =>
   Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
+
+/** One-line capability fingerprint for diagnostics on exotic WebHID builds. */
+export function hidFingerprint(dev: HIDDevice): string {
+  return [
+    navigator.userAgent.slice(0, 48),
+    `gfr=${typeof dev.getFeatureReport}`,
+    `recv=${typeof dev.receiveReport}`,
+    `coll=[${dev.collections
+      .map(
+        (c) =>
+          `${c.usagePage.toString(16)}:${c.usage.toString(16)}${
+            c.reportIds ? '/' + c.reportIds.join('') : ''
+          }`,
+      )
+      .join(' ')}]`,
+  ].join(' | ')
+}

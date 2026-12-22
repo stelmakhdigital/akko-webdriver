@@ -18,8 +18,9 @@ interface HIDDevice extends EventTarget {
   open(): Promise<void>
   close(): Promise<void>
   sendFeatureReport(reportId: number, data: BufferSource): Promise<void>
-  getFeatureReport(reportId: number, reportSize: number): Promise<DataView>
-  receiveReport(): Promise<DataView | undefined>
+  /** Standard since Chrome 89; absent in some embedded WebHID builds. */
+  getFeatureReport?(reportId: number, reportSize: number): Promise<DataView>
+  receiveReport?(): Promise<DataView | undefined>
 }
 interface HIDDeviceFilter {
   vendorId?: number
@@ -36,4 +37,10 @@ interface HID extends EventTarget {
 }
 interface Navigator {
   readonly hid?: HID
+}
+
+interface HIDInputReportEvent extends Event {
+  readonly data: DataView
+  readonly reportId: number
+  readonly device: HIDDevice
 }

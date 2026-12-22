@@ -1,5 +1,5 @@
 import { AkkoClient, magnetStepMultiplier } from './protocol/client'
-import { LoggingTransport, WebHidTransport } from './protocol/transport'
+import { LoggingTransport, WebHidTransport, hidFingerprint } from './protocol/transport'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T
@@ -33,6 +33,7 @@ async function connect({ reconnectOnly = false } = {}) {
       return
     }
     const t = new LoggingTransport(raw, logFrame)
+    logFrame({ dir: 'tx', hex: 'ENV ' + hidFingerprint(raw.device) })
     const kb = new AkkoClient(t)
     const i = await kb.getInfo()
 

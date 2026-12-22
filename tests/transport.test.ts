@@ -88,6 +88,24 @@ describe('WebHid transport (descriptor-verified selection)', () => {
   })
 })
 
+describe('readFeature fallback chain', () => {
+  it('uses receiveReport when getFeatureReport is absent', async () => {
+    const dev = {
+      vendorId: 0x38ee, productId: 0x0001, opened: false,
+      collections: [{ usagePage: 0xffff, usage: 0x02 }],
+      open() { return Promise.resolve() },
+      close() {},
+      async sendFeatureReport() {},
+      async receiveReport() {
+        return new DataView(new Uint8Array(64).fill(0x2a).buffer)
+      },
+    } as unknown as HIDDevice
+    const t = await WebHidTransport.fromDevice(dev)
+    const r = await (t as unknown as { readFeature(): Promise<Uint8Array> }).readFeature()
+    expect(r[0]).toBe(0x2a)
+  })
+})
+
 describe('transport without reportInfos (older Chromium builds)', () => {
   it('falls back to the ID-less vendor collection (usage 0x02)', async () => {
     const dev = {
