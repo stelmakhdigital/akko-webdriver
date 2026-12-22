@@ -58,11 +58,16 @@
       @media (max-width: 1000px) { main { grid-template-columns: 1fr; padding: 1rem; } }
       .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem 1.2rem; }
       #keyboard svg.kb { width: 100%; height: auto; display: block; }
-      #keyboard { background-image: linear-gradient(rgba(255,255,255,.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.03) 1px, transparent 1px), linear-gradient(rgba(255,255,255,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.05) 1px, transparent 1px); background-size: 16px 16px, 16px 16px, 80px 80px, 80px 80px; }
+      #keyboard { padding: 1.25rem; background: #1a1d21; box-shadow: inset 0 1px 0 rgba(255,255,255,.04), inset 0 0 0 1px rgba(0,0,0,.35); }
       .kb .key { cursor: pointer; }
-      .kb .cap { fill: var(--cap); stroke: var(--bg); stroke-width: 1.5; }
+      .kb .shadow { fill: rgba(0,0,0,.55); pointer-events: none; }
+      .kb .sheen { fill: url(#capSheen); pointer-events: none; }
+      .kb .led { fill: #dfe3ea; opacity: .55; pointer-events: none; }
+      .kb .cap { fill: var(--cap); stroke: #0b0c0e; stroke-width: 1.5; }
       .kb .key:hover .cap { stroke: var(--accent); }
-      .kb .key.sel .cap { stroke: var(--accent); stroke-width: 2.5; }
+      .kb .key.sel .cap { fill: var(--accent); stroke: var(--accent); }
+      .kb .key.sel text { fill: var(--accent-ink); }
+      .kb .key.sel text.val { fill: var(--accent-ink); opacity: .75; }
       .kb .key.pair .cap { stroke: var(--ok); stroke-width: 2; }
       .kb text { font: 12px var(--font-mono); fill: var(--kb-text); pointer-events: none; }
       .kb text.val { fill: var(--kb-val); font-size: 12px; }

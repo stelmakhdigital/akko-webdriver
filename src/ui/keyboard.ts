@@ -47,6 +47,18 @@ export function renderKeyboard(
     grad.append(stop)
   }
   defs.append(grad)
+  const sheen = document.createElementNS(SVG_NS, 'linearGradient')
+  sheen.setAttribute('id', 'capSheen')
+  sheen.setAttribute('x1', '0')
+  sheen.setAttribute('y1', '0')
+  sheen.setAttribute('y2', '1')
+  for (const [off, op] of [['0%', '0.16'], ['100%', '0']] as const) {
+    const stop = document.createElementNS(SVG_NS, 'stop')
+    stop.setAttribute('offset', off)
+    stop.setAttribute('style', `stop-color:#ffffff;stop-opacity:${op}`)
+    sheen.append(stop)
+  }
+  defs.append(sheen)
   svg.append(defs)
 
   const groups = new Map<number, { g: SVGGElement; fill: SVGRectElement | SVGCircleElement; dot: SVGCircleElement }>()
@@ -72,7 +84,27 @@ export function renderKeyboard(
       shape = r
     }
     shape.setAttribute('class', 'cap')
+    // drop shadow: same shape shifted down, behind the cap
+    const shadow = shape.cloneNode() as SVGRectElement | SVGCircleElement
+    shadow.setAttribute('class', 'shadow')
+    if (shadow instanceof SVGCircleElement) {
+      shadow.setAttribute('cy', String(Number(shadow.getAttribute('cy')) + 2))
+    } else {
+      shadow.setAttribute('y', String((k.y ?? 0) + 2))
+    }
+    g.append(shadow)
     g.append(shape)
+    // top sheen for the 3D cap look (rect keys only)
+    if (shape instanceof SVGRectElement) {
+      const sheen = document.createElementNS(SVG_NS, 'rect')
+      sheen.setAttribute('x', String((k.x ?? 0) + 3))
+      sheen.setAttribute('y', String((k.y ?? 0) + 3))
+      sheen.setAttribute('width', String(Math.max(2, (k.w ?? 0) - 6)))
+      sheen.setAttribute('height', String(Math.max(2, (k.h ?? 0) * 0.42)))
+      sheen.setAttribute('rx', '1.5')
+      sheen.setAttribute('class', 'sheen')
+      g.append(sheen)
+    }
 
     const label = document.createElementNS(SVG_NS, 'text')
     label.setAttribute('x', String((k.x ?? 0) + 4))
@@ -86,6 +118,13 @@ export function renderKeyboard(
     val.setAttribute('text-anchor', 'end')
     val.setAttribute('class', 'val')
     g.append(val)
+
+    const led = document.createElementNS(SVG_NS, 'circle')
+    led.setAttribute('cx', String((k.x ?? 0) + 6))
+    led.setAttribute('cy', String((k.y ?? 0) + (k.h ?? 0) - 6))
+    led.setAttribute('r', '2')
+    led.setAttribute('class', 'led')
+    g.append(led)
 
     const dot = document.createElementNS(SVG_NS, 'circle')
     dot.setAttribute('cx', String((k.x ?? 0) + (k.w ?? 0) - 8))
