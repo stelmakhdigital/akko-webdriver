@@ -75,8 +75,24 @@
       .kb .rt-dot { fill: var(--accent); pointer-events: none; }
       .kb .ruler-tick { stroke: var(--muted); stroke-width: 1; }
       @media (max-width: 700px) { .kb text.val { display: none; } }
-      #editor h2 { margin: 0 0 .2rem; font-size: 1.05rem; }
-      #editor .hint { color: var(--muted); font-size: .8rem; min-height: 1.2em; margin-bottom: .8rem; }
+      #editor .ed-grid { display: grid; grid-template-columns: 220px 1fr; gap: 1.25rem; align-items: start; }
+      @media (max-width: 700px) { #editor .ed-grid { grid-template-columns: 1fr; } }
+      #editor .switch-card { background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem; text-align: center; }
+      #editor .switch-svg { width: 100%; height: auto; display: block; }
+      #editor .switch-line { stroke: var(--line); stroke-dasharray: 3 3; }
+      #editor .switch-scale { font: 12px var(--font-mono); fill: var(--muted); }
+      #editor .mk { stroke: var(--bg); stroke-width: 1.5; }
+      #editor .mk-act { fill: var(--accent); } #editor .mk-rel { fill: #8a929c; }
+      #editor .mk-rtu, #editor .mk-rtd { fill: #f5c15c; }
+      #editor .switch-legend { display: flex; justify-content: center; gap: 1.2rem; margin-top: .5rem; font-size: .85rem; color: var(--muted); }
+      #editor .switch-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: .35rem; vertical-align: -1px; }
+      #editor .sw-act { background: var(--accent); } #editor .sw-rel { background: #8a929c; }
+      #editor .affect { margin: 0 0 1rem; font-size: .95rem; color: var(--muted); }
+      #editor .affect b { color: var(--accent); }
+      #editor .sliders-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem 1.5rem; }
+      @media (max-width: 700px) { #editor .sliders-grid { grid-template-columns: 1fr; } }
+      #editor .rt { display: contents; }
+      #editor .rt-head { grid-column: 1 / -1; font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); border-top: 1px dashed var(--line); margin-top: .6rem; padding-top: .7rem; }
       #editor .slider { display: grid; grid-template-columns: 1fr auto; gap: .2rem .6rem; margin: .55rem 0; align-items: center; }
       #editor .slider span { color: var(--muted); font-size: .85rem; }
       output { font-family: var(--font-mono); font-size: .85rem; color: var(--accent); }
@@ -90,7 +106,7 @@
       input[type=range]::-moz-range-thumb { width: 14px; height: 14px; background: var(--accent); border: 1px solid var(--bg); border-radius: 2px; }
       .btns button:first-child { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
       .card h2 { text-transform: uppercase; letter-spacing: .06em; }
-      #editor .rt { border-top: 1px dashed var(--line); margin-top: .8rem; padding-top: .4rem; }
+      #editor .rt { display: contents; }
       #editor .btns { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
       #editor .slider input, #light .slider input { height: 24px; }
       select { min-height: 32px; }
