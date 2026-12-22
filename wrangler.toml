@@ -1,0 +1,3 @@
+# Cloudflare Pages: build `pnpm build`, output directory `dist`.
+# (Equivalent to the Pages dashboard settings; `wrangler pages deploy dist`.)
+pages_build_output_dir = "dist"
