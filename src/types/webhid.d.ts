@@ -18,7 +18,9 @@ interface HIDDevice extends EventTarget {
   open(): Promise<void>
   close(): Promise<void>
   sendFeatureReport(reportId: number, data: BufferSource): Promise<void>
-  /** Standard since Chrome 89; absent in some embedded WebHID builds. */
+  /** WICG-spec name (Chromium >=89): Promise<DataView> feature report read. */
+  receiveFeatureReport?(reportId: number, reportSize: number): Promise<DataView>
+  /** Some builds ship this alias instead. */
   getFeatureReport?(reportId: number, reportSize: number): Promise<DataView>
   receiveReport?(): Promise<DataView | undefined>
 }

@@ -106,9 +106,10 @@ export class WebHidTransport implements FeatureTransport {
    *     for an input report (some stacks surface the answer via the input
    *     endpoint / receiveReport instead). */
   async readFeature(): Promise<Uint8Array> {
-    if (typeof this.dev.getFeatureReport === 'function') {
-      const view = await this.dev.getFeatureReport(this.reportId(), this.reportSize())
-      if (!view) throw new Error('getFeatureReport returned nothing')
+    const getter = this.dev.receiveFeatureReport ?? this.dev.getFeatureReport
+    if (typeof getter === 'function') {
+      const view = await getter.call(this.dev, this.reportId(), this.reportSize())
+      if (!view) throw new Error('feature report read returned nothing')
       return this.normalize(view)
     }
     if (this.dev.receiveReport) {
