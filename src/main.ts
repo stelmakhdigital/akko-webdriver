@@ -1,3 +1,10 @@
+import '@fontsource/ibm-plex-sans-condensed/400.css'
+import '@fontsource/ibm-plex-sans-condensed/500.css'
+import '@fontsource/ibm-plex-sans-condensed/600.css'
+import '@fontsource/ibm-plex-sans-condensed/700.css'
+import '@fontsource/ibm-plex-mono/400.css'
+import '@fontsource/ibm-plex-mono/500.css'
+import '@fontsource/ibm-plex-mono/600.css'
 import { AkkoClient, MagnetParam, magnetStepMultiplier } from './protocol/client'
 import { MagnetismMockTransport } from './device/mock'
 import { LoggingTransport, WebHidTransport, hidFingerprint } from './protocol/transport'
@@ -367,6 +374,12 @@ async function attach(kb: AkkoClient) {
     void macro.load()
     void keymapPanel.load()
     firmware.refresh()
+    // Start with a key selected so the editor readouts are alive on connect.
+    const first = KEYMAP.find((k) => k.x !== null)
+    if (first) {
+      view.select(first.slot)
+      editor.show(first, step)
+    }
     setStatus(DEMO ? 'Демо-режим (без клавиатуры)' : 'Подключено', 'ok')
 }
 
