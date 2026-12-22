@@ -1,0 +1,161 @@
+import { MagnetParam } from '../protocol/client'
+import { KEYMAP, DEFAULT_RAW, RT_MAX_MM, RT_MIN_MM, TRAVEL_MAX_MM, TRAVEL_MIN_MM, type KeyDef } from './model'
+
+const ALL_DRAWN_SLOTS = KEYMAP.filter((k) => k.x !== null).map((k) => k.slot)
+
+export interface EditorHooks {
+  /** Current raw value of (slot, param) from the live device state. */
+  getRaw: (slot: number, param: MagnetParam) => number
+  /** Write raw values for `slot` (or every drawn slot when `all`), then refresh. */
+  apply: (values: Array<{ slot: number; param: MagnetParam; raw: number }>) => Promise<void>
+  rtSupported: () => boolean
+  /** Per-key colour from the user picture (0 = off). */
+  getPicColor?: (slot: number) => number
+  /** Write the whole user picture with one slot recoloured. */
+  applyPicColor?: (slot: number, rgb: number) => Promise<void>
+}
+
+interface Slider {
+  input: HTMLInputElement
+  out: HTMLElement
+  param: MagnetParam
+  minMm: number
+  maxMm: number
+}
+
+/** Per-key editor panel: actuation/release sliders + rapid-trigger pair.
+ *  Values are displayed in mm; raw = mm * stepMult (200 for fw >= 1280). */
+export function createEditor(host: HTMLElement, h: EditorHooks) {
+  host.innerHTML = `
+    <h2 data-title>Клавиша</h2>
+    <div class="hint" data-hint></div>
+    <div class="slider" data-s data-which="act"><span>Актуация</span><output></output></div>
+    <div class="slider" data-s data-which="rel"><span>Отпускание</span><output></output></div>
+    <div class="rt" data-rt>
+      <div class="slider" data-s data-which="rtu"><span>RT вниз</span><output></output></div>
+      <div class="slider" data-s data-which="rtd"><span>RT вверх</span><output></output></div>
+    </div>
+    <div class="btns">
+      <button data-apply>Применить</button>
+      <button data-reset>Сброс</button>
+      <button data-all>На все клавиши</button>
+    </div>
+    <div class="colorrow" data-colorrow hidden>
+      <span>Цвет подсветки</span>
+      <input type="color" data-pic>
+      <button data-picapply>Записать</button>
+    </div>
+    <div class="hint" data-msg></div>
+  `
+  const q = (s: string) => host.querySelector<HTMLElement>(s)!
+  const title = q('[data-title]')
+  const hint = q('[data-hint]')
+  const msg = q('[data-msg]')
+  const rtBox = q('[data-rt]')
+  const colorRow = q('[data-colorrow]')
+  const picInput = q('[data-pic]') as HTMLInputElement
+  const picApply = q('[data-picapply]')
+
+  function makeSlider(which: string, param: MagnetParam, minMm: number, maxMm: number): Slider {
+    const box = q(`[data-which="${which}"]`)
+    const out = box.querySelector('output')!
+    const input = document.createElement('input')
+    input.type = 'range'
+    input.min = String(minMm)
+    input.max = String(maxMm)
+    input.step = '0.005'
+    box.append(input)
+    const s: Slider = { input, out, param, minMm, maxMm }
+    input.addEventListener('input', () => {
+      out.textContent = `${Number(input.value).toFixed(2)} мм · raw ${Math.round(Number(input.value) * stepMult)}`
+    })
+    return s
+  }
+
+  const sliders: Slider[] = [
+    makeSlider('act', MagnetParam.Trigger, TRAVEL_MIN_MM, TRAVEL_MAX_MM),
+    makeSlider('rel', MagnetParam.Release, TRAVEL_MIN_MM, TRAVEL_MAX_MM),
+    makeSlider('rtu', MagnetParam.RtTrigger, RT_MIN_MM, RT_MAX_MM),
+    makeSlider('rtd', MagnetParam.RtRelease, RT_MIN_MM, RT_MAX_MM),
+  ]
+
+  let current: KeyDef | null = null
+  let stepMult = 200
+
+  function show(key: KeyDef, stepMultiplier: number) {
+    current = key
+    stepMult = stepMultiplier
+    title.textContent = `${key.label} · слот ${key.slot}`
+    hint.textContent = key.knob ? 'Ротация/нажатие ноба' : key.usage !== null ? `HID usage 0x${key.usage.toString(16)}` : 'Функциональный слот'
+    rtBox.style.display = h.rtSupported() ? '' : 'none'
+    for (const s of sliders) {
+      const raw = h.getRaw(key.slot, s.param)
+      const mm = raw / stepMult
+      const v = Math.min(s.maxMm, Math.max(s.minMm, mm))
+      s.input.value = String(v)
+      s.out.textContent = `${v.toFixed(2)} мм · raw ${raw}`
+    }
+    msg.textContent = ''
+    if (h.getPicColor && h.applyPicColor && key.usage !== null) {
+      colorRow.hidden = false
+      picInput.value = '#' + (h.getPicColor(key.slot) ?? 0).toString(16).padStart(6, '0')
+    } else colorRow.hidden = true
+  }
+
+  async function commit(all: boolean) {
+    if (!current) return
+    const changes: Array<{ slot: number; param: MagnetParam; raw: number }> = []
+    const slots = all ? ALL_DRAWN_SLOTS : [current.slot]
+    for (const slot of slots)
+      for (const s of sliders)
+        changes.push({
+          slot,
+          param: s.param,
+          raw: Math.round(Number(s.input.value) * stepMult),
+        })
+    msg.textContent = 'Запись…'
+    try {
+      await h.apply(changes)
+      msg.textContent = all ? 'Записано на все клавиши ✓' : 'Записано ✓'
+    } catch (e) {
+      msg.textContent = `Ошибка: ${e instanceof Error ? e.message : e}`
+    }
+  }
+
+  interface TravelSlider extends Slider { kind: 'travel' | 'rt' }
+  const typed: TravelSlider[] = [
+    { ...sliders[0]!, kind: 'travel' },
+    { ...sliders[1]!, kind: 'travel' },
+    { ...sliders[2]!, kind: 'rt' },
+    { ...sliders[3]!, kind: 'rt' },
+  ]
+
+  /** Reset the selected key: sliders to factory defaults, then write. */
+  async function resetKey() {
+    if (!current) return
+    for (const s of typed) {
+      const mm = (s.kind === 'travel' ? DEFAULT_RAW.travel : DEFAULT_RAW.rt) / stepMult
+      s.input.value = String(mm)
+      s.out.textContent = `${mm.toFixed(2)} мм · raw ${s.kind === 'travel' ? DEFAULT_RAW.travel : DEFAULT_RAW.rt}`
+    }
+    msg.textContent = 'Сброс…'
+    await commit(false)
+  }
+
+  q('[data-apply]').addEventListener('click', () => void commit(false))
+  q('[data-reset]').addEventListener('click', () => void resetKey())
+  q('[data-all]').addEventListener('click', () => void commit(true))
+
+  picApply.addEventListener('click', async () => {
+    if (!current || !h.applyPicColor) return
+    msg.textContent = 'Запись цвета…'
+    try {
+      await h.applyPicColor(current.slot, parseInt(picInput.value.slice(1), 16))
+      msg.textContent = 'Цвет записан ✓'
+    } catch (e) {
+      msg.textContent = `Ошибка: ${e instanceof Error ? e.message : e}`
+    }
+  })
+
+  return { show }
+}

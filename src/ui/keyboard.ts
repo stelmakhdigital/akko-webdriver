@@ -1,0 +1,125 @@
+import { KEYMAP, colorForTravel, fmtMm, type KeyDef } from './model'
+
+const SVG_NS = 'http://www.w3.org/2000/svg'
+
+export interface KeyboardView {
+  /** Update per-key colours/values from a raw trigger array (index = slot). */
+  update: (trigger: Uint16Array, stepMult: number) => void
+  /** Highlight the selected slot (null = none). */
+  select: (slot: number | null) => void
+  /** Outline slots that belong to a snap/SOCD pair. */
+  setMarked: (slots: Set<number>) => void
+  /** Switch fill between travel heat-map and user-picture RGB. */
+  setColorMode: (mode: 'travel' | 'picture') => void
+  /** Feed the decoded user picture (slot -> rgb). */
+  setColors: (colors: Map<number, number>) => void
+}
+
+/** Render the 5075 SVG from keymap geometry. Keys are clickable groups
+ *  coloured by their actuation travel; the knob is a circle. */
+export function renderKeyboard(
+  host: Element,
+  onPick: (key: KeyDef) => void,
+): KeyboardView {
+  // Draw each knob cell once (the press slot); rotation cells stay addressable
+  // in the map but would render as overlapping identical circles.
+  const drawn = KEYMAP.filter((k) => k.x !== null && !(k.knob && k.key !== 'KnobPress'))
+  const maxX = Math.max(...drawn.map((k) => (k.x ?? 0) + (k.w ?? 0))) + 8
+  const maxY = Math.max(...drawn.map((k) => (k.y ?? 0) + (k.h ?? 0))) + 8
+
+  const svg = document.createElementNS(SVG_NS, 'svg')
+  svg.setAttribute('viewBox', `0 0 ${maxX} ${maxY}`)
+  svg.setAttribute('class', 'kb')
+
+  const groups = new Map<number, { g: SVGGElement; fill: SVGRectElement | SVGCircleElement }>()
+  for (const k of drawn) {
+    const g = document.createElementNS(SVG_NS, 'g')
+    g.setAttribute('class', 'key')
+    g.dataset.slot = String(k.slot)
+
+    let shape: SVGRectElement | SVGCircleElement
+    if (k.knob) {
+      const c = document.createElementNS(SVG_NS, 'circle')
+      c.setAttribute('cx', String((k.x ?? 0) + (k.w ?? 0) / 2))
+      c.setAttribute('cy', String((k.y ?? 0) + (k.h ?? 0) / 2))
+      c.setAttribute('r', String((k.w ?? 0) / 2))
+      shape = c
+    } else {
+      const r = document.createElementNS(SVG_NS, 'rect')
+      r.setAttribute('x', String(k.x))
+      r.setAttribute('y', String(k.y))
+      r.setAttribute('width', String(k.w))
+      r.setAttribute('height', String(k.h))
+      r.setAttribute('rx', '5')
+      shape = r
+    }
+    shape.setAttribute('class', 'cap')
+    g.append(shape)
+
+    const label = document.createElementNS(SVG_NS, 'text')
+    label.setAttribute('x', String((k.x ?? 0) + 4))
+    label.setAttribute('y', String((k.y ?? 0) + 12))
+    label.textContent = k.label
+    g.append(label)
+
+    const val = document.createElementNS(SVG_NS, 'text')
+    val.setAttribute('x', String((k.x ?? 0) + (k.w ?? 0) - 4))
+    val.setAttribute('y', String((k.y ?? 0) + (k.h ?? 0) - 5))
+    val.setAttribute('text-anchor', 'end')
+    val.setAttribute('class', 'val')
+    g.append(val)
+
+    g.addEventListener('click', () => onPick(k))
+    svg.append(g)
+    groups.set(k.slot, { g, fill: shape })
+  }
+
+  host.replaceChildren(svg)
+
+  let selected: number | null = null
+  let mode: 'travel' | 'picture' = 'travel'
+  let triggerRef: Uint16Array = new Uint16Array(128)
+  let stepRef = 200
+  let colors = new Map<number, number>()
+
+  const toHex = (n: number) => '#' + n.toString(16).padStart(6, '0')
+  function repaint() {
+    for (const k of drawn) {
+      const el = groups.get(k.slot)!
+      if (mode === 'picture') {
+        el.fill.setAttribute('fill', toHex(colors.get(k.slot) ?? 0))
+      } else {
+        const raw = triggerRef[k.slot] ?? 0
+        el.fill.setAttribute('fill', colorForTravel(raw, stepRef * 0.1, stepRef * 3.4))
+      }
+      const v = el.g.querySelector('.val')!
+      const raw = triggerRef[k.slot] ?? 0
+      v.textContent = raw > 0 && mode === 'travel' ? fmtMm(raw, stepRef) : ''
+    }
+  }
+
+  return {
+    update(trigger, stepMult) {
+      triggerRef = trigger
+      stepRef = stepMult
+      repaint()
+    },
+    select(slot) {
+      if (selected !== null) groups.get(selected)?.g.classList.remove('sel')
+      selected = slot
+      if (slot !== null) groups.get(slot)?.g.classList.add('sel')
+    },
+    setMarked(slots) {
+      for (const [slot, el] of groups)
+        el.g.classList.toggle('pair', slots.has(slot))
+    },
+    setColorMode(m) {
+      mode = m
+      repaint()
+    },
+    setColors(c) {
+      colors = c
+      repaint()
+    },
+  }
+}

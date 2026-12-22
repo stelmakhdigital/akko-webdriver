@@ -21,9 +21,10 @@ describe('AkkoClient over recorded device', () => {
 
   it('retries while device answers an all-zero report', async () => {
     const mock = new MockTransport({
-      [CMD.GET_BATTERY]: [new Uint8Array(64), new Uint8Array(64), capture('GET_BATTERY')],
+      [CMD.GET_REPORT]: [new Uint8Array(64), new Uint8Array(64), capture('GET_BATTERY')],
     })
-    expect(await new AkkoClient(mock).getBattery()).toBe(0)
+    // live capture 83 00 00... -> enum 0 -> 8000 Hz (the board runs at 8k)
+    expect(await new AkkoClient(mock).getReportRate()).toBe(8000)
     expect(mock.sent.length).toBe(1) // one request
   })
 

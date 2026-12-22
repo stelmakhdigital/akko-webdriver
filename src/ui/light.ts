@@ -1,0 +1,127 @@
+import {
+  LIGHT_DEFAULTS,
+  LIGHT_LAYOUT,
+  type LightMeta,
+  type LightSetting,
+} from '../protocol/light'
+
+export interface LightHooks {
+  ready: () => boolean
+  current: () => LightSetting | undefined
+  apply: (s: LightSetting) => Promise<void>
+}
+
+const metaOf = (type: string): LightMeta =>
+  LIGHT_LAYOUT.find((m) => m.type === type) ?? LIGHT_LAYOUT[0]!
+
+/** RGB lighting panel driven by the model lightLayout (effect options,
+ *  per-effect speed limit, brightness, colour, dazzle). */
+export function createLightPanel(host: HTMLElement, h: LightHooks) {
+  host.innerHTML = `
+    <h2>Подсветка</h2>
+    <label class="fld"><span>Эффект</span><select data-type></select></label>
+    <label class="fld" data-optrow><span>Вариант</span><select data-option></select></label>
+    <div class="slider"><span>Скорость</span><output data-out-speed></output>
+      <input type="range" min="0" max="4" step="1" data-speed></div>
+    <div class="slider"><span>Яркость</span><output data-out-bright></output>
+      <input type="range" min="0" max="4" step="1" data-bright></div>
+    <div class="row2">
+      <label class="fld" data-rgbrow><span>Цвет</span><input type="color" data-rgb value="#00ff00"></label>
+      <label class="chk" data-dazzlerow><input type="checkbox" data-dazzle><span>Радужный</span></label>
+    </div>
+    <div class="btns"><button data-apply>Применить</button></div>
+    <div class="hint" data-msg></div>
+  `
+  const q = <T extends HTMLElement = HTMLElement>(s: string) => host.querySelector<T>(s)
+  const typeSel = q<HTMLSelectElement>('[data-type]')!
+  const optSel = q<HTMLSelectElement>('[data-option]')!
+  const optRow = q('[data-optrow]')!
+  const speed = q<HTMLInputElement>('[data-speed]')!
+  const bright = q<HTMLInputElement>('[data-bright]')!
+  const rgb = q<HTMLInputElement>('[data-rgb]')!
+  const rgbRow = q('[data-rgbrow]')!
+  const dazzle = q<HTMLInputElement>('[data-dazzle]')!
+  const dazzleRow = q('[data-dazzlerow]')!
+  const outSpeed = q('[data-out-speed]')!
+  const outBright = q('[data-out-bright]')!
+  const msg = q('[data-msg]')!
+
+  for (const m of LIGHT_LAYOUT) {
+    const o = document.createElement('option')
+    o.value = m.type
+    o.textContent = m.label
+    typeSel.append(o)
+  }
+
+  /** fill the option <select> for the current effect; keep wanted index if valid */
+  const fillOptions = (meta: LightMeta, want: number) => {
+    optSel.replaceChildren()
+    if (!meta.options) return
+    meta.options.forEach((label, idx) => {
+      const o = document.createElement('option')
+      o.value = String(idx)
+      o.textContent = label ?? `— ${idx} —`
+      o.disabled = label === null || label === undefined
+      optSel.append(o)
+    })
+    const first = meta.options.findIndex((x) => x !== null && x !== undefined)
+    const ok = meta.options[want] != null ? want : first >= 0 ? first : 0
+    optSel.value = String(ok)
+  }
+
+  const applyMeta = (meta: LightMeta) => {
+    optRow.hidden = !meta.options
+    speed.max = String(Math.max(1, meta.maxSpeed))
+    speed.parentElement!.hidden = meta.maxSpeed <= 0
+    rgbRow.hidden = !meta.rgb
+    dazzleRow.hidden = !meta.dazzle
+  }
+
+  const show = (s: LightSetting) => {
+    typeSel.value = s.type
+    const meta = metaOf(s.type)
+    applyMeta(meta)
+    fillOptions(meta, s.option)
+    const sp = Math.min(meta.maxSpeed, Math.max(0, s.speed))
+    speed.value = String(sp)
+    bright.value = String(Math.min(meta.maxValue, Math.max(0, s.bright)))
+    rgb.value = '#' + s.rgb.toString(16).padStart(6, '0')
+    dazzle.checked = s.dazzle
+    outSpeed.textContent = String(sp)
+    outBright.textContent = bright.value
+  }
+  const read = (): LightSetting => {
+    const meta = metaOf(typeSel.value)
+    return {
+      type: meta.type,
+      speed: Number(speed.value),
+      bright: Number(bright.value),
+      option: meta.options ? Number(optSel.value) : 0,
+      rgb: parseInt(rgb.value.slice(1), 16),
+      dazzle: dazzle.checked,
+    }
+  }
+
+  typeSel.addEventListener('change', () => {
+    applyMeta(metaOf(typeSel.value))
+    fillOptions(metaOf(typeSel.value), 0)
+  })
+  speed.addEventListener('input', () => (outSpeed.textContent = speed.value))
+  bright.addEventListener('input', () => (outBright.textContent = bright.value))
+  q('[data-apply]')!.addEventListener('click', async () => {
+    if (!h.ready()) {
+      msg.textContent = 'Подключите клавиатуру'
+      return
+    }
+    msg.textContent = 'Запись…'
+    try {
+      await h.apply(read())
+      msg.textContent = 'Применено ✓'
+    } catch (e) {
+      msg.textContent = `Ошибка: ${e instanceof Error ? e.message : e}`
+    }
+  })
+
+  show(h.current() ?? LIGHT_DEFAULTS)
+  return { show }
+}

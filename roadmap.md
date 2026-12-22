@@ -37,13 +37,37 @@ firmware update. Дизайн — тёмный дашборд (Wooting Hub-ст�
 - [x] 2.0 протокол per-key RT (чтение+запись) — фундамент редактора (этапы 1.1–1.2)
 - [x] 2.1 Подключение + device info — ПРОГНАНО В БРАУЗЕРЕ (Chromium 159/Mac): 3800/v1298/шаг 0.005;
       ключевой фикт: метод чтения = receiveFeatureReport (НЕ getFeatureReport!)
-- [ ] 2.2 Per-key actuation / RT: карта слот↔клавиша (defaultMatrix 3800), SVG 5075, редактор
-      поверх setMagnetismSlots (diff+read-back), окраска по значению; батарея 0%→«—»
-- [ ] SOCD /Advanced key settings
+- [x] 2.2a Карта слот↔клавиша: слот = raw-индекс квада defaultMatrix класса J8 (ca6eb213.js),
+      87 addressable слотов, порядок — столбцами матрицы; `src/device/keymap.json` +
+      `scripts/extract-keymap.py` (SVG-геометрия из 4791d641.js); тесты-якоря в model.test.ts
+- [x] 2.2b UI дашборда: SVG-клавиатура (реальный layout 5075 + knob), клик по клавише →
+      редактор (актуация/отпускание/RT-вниз/RT-вверх, шаг 0.005 мм), окраска клавиш по актуации,
+      diff-write через setMagnetismSlots + read-back verification, кнопка «на все клавиши»;
+      28/28 тестов, lint/tsc/build = 0
+- [x] 2.2c-чтение: проверено в браузере (Chromium/Mac): «Подключено», 4 параметра прочитаны,
+      значения реальные (400/20), якоря подтверждены (слот 80 = \| usage 0x31); фиксы: убрать
+      мёртвый $('workspace'), raw-индикация слайдеров, подпись ноба
+- [x] 2.2c-запись: «Применить» проверено живьём (\, актуация раньше срабатывает, возврат ок);
+      добавлена кнопка «Сброс» (клавиша → 2.00/2.00/0.10/0.10 тем же путём с read-back)
+- [x] SOCD /Advanced key settings — Snap-пары: KEYMODE(7)=1байт/слот (fire|mode, snap=7),
+      SNAP(9)=u16 индекс партнёра; SIMPLE per-slot write [65,param,0,slot,last,...];
+      listSnapPairs/setSnapPair/clearSnapPair + read-back; UI-панель (клик A→B, список, убрать);
+      mock width-aware (keymode u8/travel u16), 6 тестов snap + acceptZero для magnetism-GET
 - [ ] Keymap + слои (+ knob)
 - [ ] Макросы
-- [ ] Подсветка (per-key RGB, эффекты)
-- [ ] Системные настройки (polling rate, sleep, win-lock...)
+- [x] Подсветка — эффекты/скорость/яркость/color/dazzle: кодек light.ts (mirror official),
+      GET 0x87/SET 0x07 (BIT8!), option-color override, white=0xFAFFFA, user picture read (0x8c);
+      панель #light (эффект select, слайдеры, color, dazzle, Применить); 10 тестов на capture
+- [x] СЕМЕЙНЫЙ FIX подсветки (2.6): J8→i→t (не base!). MAXSPEED=3, DAZZLE=7/NORMAL=8,
+      LightList 26 эфф. (UserPicture=13,MusicFollow2=22), COMMONCOLOR i; LIGHT_LAYOUT (ge,
+      23 эфф. + опции); picture формат [8c,layer,255,page]×6 / [0c,layer,255,page,size,hi]
+      (page6 size=42 → байты 378..383 нe пишутся); travel max 3.4, RT 0.005..2.5
+- [x] per-key RGB (запись user picture 0x0c) + окраска SVG по картинке: setLightPicBytes
+      (7 кадров, family-заголовок +56B, BIT7, read-back), mock picture,
+      color-picker в редакторе, тумблер 🌡 Ход / 🎨 Картинка
+- [x] Системные настройки: KBOPTION (win-lock/WASD-swap/RT-стаб 0..125), sleep 0x12/0x92
+      (u16le@8/10/12/14), report rate 0x03/0x83 (enum 0..6=8k..125; GET_BATTERY был ошибкой);
+      write+read-back; панель #system; 0x83→⚡частота в шапке; 6 тестов (53/53)
 - Проверка: тесты на mock + ручная на железе
 
 ## Этап 3 — Firmware update

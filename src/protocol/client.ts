@@ -1,10 +1,32 @@
 import { CMD, Checksum, type Cmd } from './commands'
 import { applyChecksum } from './checksum'
+import { decodeLight, encodeLight, type LightSetting } from './light'
 import type { FeatureTransport } from './transport'
 
 const REPORT_LEN = 64
 
+/** USB polling rates supported by the family SET/GET_REPORT enums. */
+export const REPORT_RATES = [8000, 4000, 2000, 1000, 500, 250, 125] as const
+
+export interface KbOption {
+  system: 'win' | 'mac' | 'ios' | 'android'
+  fnIndex: number
+  /** Win-key lock (official 防误触开关) */
+  winLock: boolean
+  /** rapid-trigger stability delay, ms (0 | 25..125) */
+  rtStabMs: number
+  wasdSwap: boolean
+}
+
+export interface SleepTime {
+  timeBt: number
+  time24: number
+  deepBt: number
+  deep24: number
+}
+
 export class AkkoClient {
+  static readonly REPORT_RATES = REPORT_RATES
   constructor(private t: FeatureTransport) {}
 
   /** Send a request and read back the reply (retry while the device
@@ -13,7 +35,7 @@ export class AkkoClient {
     cmd: Cmd,
     extra: Uint8Array = new Uint8Array(),
     checksum: Checksum = Checksum.BIT7,
-    { tries = 6, delayMs = 60 } = {},
+    { tries = 6, delayMs = 60, acceptZero = false }: { tries?: number; delayMs?: number; acceptZero?: boolean } = {},
   ): Promise<Uint8Array> {
     const req = new Uint8Array(REPORT_LEN)
     req[0] = cmd
@@ -22,7 +44,7 @@ export class AkkoClient {
     await this.t.sendFeature(req)
     for (let i = 0; i < tries; i++) {
       const r = await this.t.readFeature()
-      if (r[0] !== 0) return r
+      if (acceptZero || r[0] !== 0) return r
       await new Promise((s) => setTimeout(s, delayMs))
     }
     throw new Error(`device did not answer 0x${cmd.toString(16)}`)
@@ -42,17 +64,8 @@ export class AkkoClient {
     }
   }
 
-  async getBattery(): Promise<number> {
-    return (await this.command(CMD.GET_BATTERY))[1]!
-  }
-
   async getActiveProfile(): Promise<number> {
     return (await this.command(CMD.GET_PROFILE))[1]!
-  }
-
-  async getKbOption(): Promise<Uint8Array> {
-    const r = await this.command(CMD.GET_KBOPTION)
-    return r.subarray(1, 7)
   }
 
   async getLedParam(): Promise<Uint8Array> {
@@ -60,14 +73,163 @@ export class AkkoClient {
     return r.subarray(1, 7)
   }
 
+  /** Full RGB light setting (0x87 -> decode). undefined if device answers junk. */
+  async getLightSetting(): Promise<LightSetting | undefined> {
+    const r = await this.command(CMD.GET_LEDPARAM)
+    return decodeLight(r)
+  }
+
+  /** Write the RGB light setting (0x07, checksum BIT8 — unlike most writes). */
+  async setLightSetting(s: LightSetting, { settleMs = 400 }: { settleMs?: number } = {}): Promise<void> {
+    const f = encodeLight(s)
+    applyChecksum(f, Checksum.BIT8)
+    await this.t.sendFeature(f)
+    await new Promise((r) => setTimeout(r, settleMs))
+  }
+
+  /** Per-key colour storage (user picture). Family _getLightPic: request
+   *  [8c, layer, 255, page] read over 6 pages of 64 B -> 128*3 RGB bytes. */
+  async getLightPicBytes(layer = 0, pages = 6): Promise<Uint8Array> {
+    const out = new Uint8Array(64 * pages)
+    for (let p = 0; p < pages; p++) {
+      const r = await this.command(
+        CMD.GET_USERPIC,
+        new Uint8Array([layer, 255, p]),
+        Checksum.BIT7,
+        { acceptZero: true },
+      )
+      out.set(r.subarray(0, 64), p * 64)
+    }
+    return out
+  }
+
+  /** Write the user picture (0x0c): family _setLightPic header
+   *  [0c, layer, 255, page, size, sizeHi] + 56 B at byte 8, 7 frames,
+   *  checksum BIT7; size = 56 except the last page (378-56*6=42, hi=1 —
+   *  126-key layout byte count, sent verbatim by the official app). Then
+   *  read-back verify of the whole 128*3 store (picture beyond 378 B reads 0). */
+  async setLightPicBytes(
+    bytes: Uint8Array,
+    { layer = 0, settleMs = 60 }: { layer?: number; settleMs?: number } = {},
+  ): Promise<void> {
+    if (bytes.length !== 128 * 3) throw new Error('user picture must be 128*3 bytes')
+    const f = new Uint8Array(REPORT_LEN)
+    f[0] = CMD.SET_USERPIC
+    f[1] = layer
+    f[2] = 255
+    for (let p = 0; p < 7; p++) {
+      f[3] = p
+      f[4] = p === 6 ? 42 : 56
+      f[5] = p === 6 ? 1 : 0
+      f.fill(0, 6, REPORT_LEN)
+      f.set(bytes.subarray(p * 56, p * 56 + 56), 8)
+      applyChecksum(f, Checksum.BIT7)
+      await this.t.sendFeature(f)
+      await new Promise((s) => setTimeout(s, settleMs))
+    }
+    const back = await this.getLightPicBytes(layer)
+    for (let i = 0; i < bytes.length; i++)
+      if (back[i] !== bytes[i])
+        throw new Error(`lightpic verify failed at byte ${i}: ${back[i]} != ${bytes[i]}`)
+  }
+
   async getDebounce(): Promise<Uint8Array> {
     const r = await this.command(CMD.GET_DEBOUNCE)
     return r.subarray(1)
   }
 
-  async getSleepTime(): Promise<Uint8Array> {
+  // --- system settings (family class t: report rate / KBOPTION / sleep) ---
+
+  /** USB polling rate in Hz (0x83 response byte 2, enum 0..6 = 8k..125). */
+  async getReportRate(): Promise<number> {
+    const r = await this.command(CMD.GET_REPORT)
+    return AkkoClient.REPORT_RATES[r[2]!] ?? 0
+  }
+
+  /** Set polling rate (0x03 [0,0,enum]); returns false if the read-back failed
+   *  (the device may briefly re-enumerate on rate change — not an error). */
+  async setReportRate(hz: number, { settleMs = 300 }: { settleMs?: number } = {}): Promise<boolean> {
+    const idx = AkkoClient.REPORT_RATES.indexOf(hz as (typeof AkkoClient.REPORT_RATES)[number])
+    if (idx < 0) throw new Error(`unsupported report rate ${hz}`)
+    const f = new Uint8Array(REPORT_LEN)
+    f[0] = CMD.SET_REPORT
+    f[2] = idx
+    applyChecksum(f, Checksum.BIT7)
+    await this.t.sendFeature(f)
+    await new Promise((s) => setTimeout(s, settleMs))
+    try {
+      return (await this.getReportRate()) === hz
+    } catch {
+      return false
+    }
+  }
+
+  /** Keyboard options (0x86): system layer, Fn row, win-lock, RT stability, WASD swap. */
+  async getKbOption(): Promise<KbOption> {
+    const r = await this.command(CMD.GET_KBOPTION)
+    return {
+      system: (['win', 'mac', 'ios', 'android'] as const)[r[1]!] ?? 'win',
+      fnIndex: r[2]!,
+      winLock: r[3]! !== 0,
+      rtStabMs: r[4]! > 5 ? 0 : r[4]! * 25,
+      wasdSwap: r[5]! === 1,
+    }
+  }
+
+  /** Write KBOPTION (0x06 [0,0,fn,lock,rtstab/25,wasd]) then read-back verify. */
+  async setKbOption(
+    o: KbOption,
+    { settleMs = 120 }: { settleMs?: number } = {},
+  ): Promise<void> {
+    if (o.rtStabMs % 25 !== 0 || o.rtStabMs > 125)
+      throw new Error(`rtStabMs must be 0..125 step 25, got ${o.rtStabMs}`)
+    const f = new Uint8Array(REPORT_LEN)
+    f[0] = CMD.SET_KBOPTION
+    f[2] = o.fnIndex
+    f[3] = o.winLock ? 1 : 0
+    f[4] = o.rtStabMs / 25
+    f[5] = o.wasdSwap ? 1 : 0
+    applyChecksum(f, Checksum.BIT7)
+    await this.t.sendFeature(f)
+    await new Promise((s) => setTimeout(s, settleMs))
+    const back = await this.getKbOption()
+    if (
+      back.fnIndex !== o.fnIndex ||
+      back.winLock !== o.winLock ||
+      back.rtStabMs !== o.rtStabMs ||
+      back.wasdSwap !== o.wasdSwap
+    )
+      throw new Error(`kboption verify failed: ${JSON.stringify(back)}`)
+  }
+
+  /** Sleep timers, seconds (0x92: u16le at bytes 8/10/12/14). */
+  async getSleepTime(): Promise<SleepTime> {
     const r = await this.command(CMD.GET_SLEEPTIME)
-    return r.subarray(1)
+    const u16 = (i: number) => r[i]! | (r[i + 1]! << 8)
+    return { timeBt: u16(8), time24: u16(10), deepBt: u16(12), deep24: u16(14) }
+  }
+
+  /** Write sleep timers (0x12, same offsets) then read-back verify. */
+  async setSleepTime(
+    s: SleepTime,
+    { settleMs = 120 }: { settleMs?: number } = {},
+  ): Promise<void> {
+    const f = new Uint8Array(REPORT_LEN)
+    f[0] = CMD.SET_SLEEPTIME
+    const put = (i: number, v: number) => {
+      f[i] = v & 0xff
+      f[i + 1] = v >> 8
+    }
+    put(8, s.timeBt)
+    put(10, s.time24)
+    put(12, s.deepBt)
+    put(14, s.deep24)
+    applyChecksum(f, Checksum.BIT7)
+    await this.t.sendFeature(f)
+    await new Promise((r) => setTimeout(r, settleMs))
+    const back = await this.getSleepTime()
+    if (JSON.stringify(back) !== JSON.stringify(s))
+      throw new Error(`sleep verify failed: ${JSON.stringify(back)}`)
   }
 
   async getKeyMatrixPage(page: number): Promise<Uint8Array> {
@@ -88,7 +250,8 @@ export class AkkoClient {
   ): Promise<Uint16Array> {
     const out = new Uint16Array(32 * pages)
     for (let p = 0; p < pages; p++) {
-      const r = await this.command(CMD.GET_MAGNETISM_BY_ARR, new Uint8Array([param, 1, p]))
+      // all-zero pages are legitimate storage (empty slots), not a missing reply
+      const r = await this.command(CMD.GET_MAGNETISM_BY_ARR, new Uint8Array([param, 1, p]), Checksum.BIT7, { acceptZero: true })
       for (let i = 0; i < 32; i++)
         out[p * 32 + i] = r[i * 2]! | (r[i * 2 + 1]! << 8)
     }
@@ -158,6 +321,96 @@ export class AkkoClient {
     }
     return changed
   }
+
+  /** GET pages as raw bytes. KEYMODE (7) stores ONE byte per slot — decode
+   *  mode = b & 0x7f, fire = b & 0x80 (official _decodeMagnetismKeyModes). */
+  async getMagnetismBytes(param: MagnetParam, pages: number): Promise<Uint8Array> {
+    const out = new Uint8Array(64 * pages)
+    for (let p = 0; p < pages; p++) {
+      const r = await this.command(CMD.GET_MAGNETISM_BY_ARR, new Uint8Array([param, 1, p]), Checksum.BIT7, { acceptZero: true })
+      out.set(r.subarray(0, 64), p * 64)
+    }
+    return out
+  }
+
+  /** Per-slot SIMPLE write: [65, param, 0, slot, last, ...value-bytes].
+   *
+   *  s[2]=0 selects slot mode (s[2]=1 is the full-array page mode above);
+   *  value width follows the device: travel params = u16le, KEYMODE = 1 B,
+   *  SNAP = 1 B (partner slot <= 127). Official _sendMagnetismInfoSimpleCMD
+   *  (295b1b1f.js) — used for all per-key mode/snap edits. */
+  async setMagnetismSlotSimple(
+    param: MagnetParam,
+    slot: number,
+    valueBytes: number[],
+    { last = true, settleMs = 350 }: { last?: boolean; settleMs?: number } = {},
+  ): Promise<void> {
+    const f = new Uint8Array(REPORT_LEN)
+    f[0] = CMD.SET_MAGNETISM_BY_ARR
+    f[1] = param
+    f[2] = 0
+    f[3] = slot
+    f[4] = last ? 1 : 0
+    f.set(valueBytes, 5)
+    applyChecksum(f, Checksum.BIT7)
+    await this.t.sendFeature(f)
+    if (last) await new Promise((s) => setTimeout(s, settleMs))
+  }
+
+  /** KEYMODE byte per slot (u8 x128 across 2 GET pages). */
+  async getKeyModes(): Promise<Uint8Array> {
+    return this.getMagnetismBytes(MagnetParam.KeyMode, 2)
+  }
+
+  /** SNAP partner array: u16 slot index, 0xffff = unpaired (live default). */
+  async getSnapMap(): Promise<Uint16Array> {
+    return this.getMagnetismArray(MagnetParam.Snap, 4)
+  }
+
+  /** Active snap pairs (both keymodes == snap, partners cross-referenced). */
+  async listSnapPairs(): Promise<Array<{ a: number; b: number }>> {
+    const modes = await this.getKeyModes()
+    const snap = await this.getSnapMap()
+    const pairs: Array<{ a: number; b: number }> = []
+    for (let a = 0; a < 128; a++) {
+      if ((modes[a]! & 0x7f) !== KeyMode.Snap) continue
+      const b = snap[a]!
+      if (b > a && b < 128 && (modes[b]! & 0x7f) === KeyMode.Snap && snap[b] === a)
+        pairs.push({ a, b })
+    }
+    return pairs
+  }
+
+  /** Bind two keys as a snap (fast-stop SOCD) pair, then verify by re-read. */
+  async setSnapPair(
+    a: number,
+    b: number,
+    { fire = false, settleMs = 350 }: { fire?: boolean; settleMs?: number } = {},
+  ): Promise<void> {
+    const mode = KeyMode.Snap | (fire ? 0x80 : 0)
+    await this.setMagnetismSlotSimple(MagnetParam.KeyMode, a, [mode], { last: false, settleMs })
+    await this.setMagnetismSlotSimple(MagnetParam.KeyMode, b, [mode], { last: false, settleMs })
+    await this.setMagnetismSlotSimple(MagnetParam.Snap, a, [b], { last: false, settleMs })
+    await this.setMagnetismSlotSimple(MagnetParam.Snap, b, [a], { last: true, settleMs })
+    const modes = await this.getKeyModes()
+    const snap = await this.getSnapMap()
+    if ((modes[a]! & 0x7f) !== KeyMode.Snap || (modes[b]! & 0x7f) !== KeyMode.Snap || snap[a] !== b || snap[b] !== a)
+      throw new Error(`snap pair verify failed: modes=${modes[a]}/${modes[b]} snap=${snap[a]}/${snap[b]}`)
+  }
+
+  /** Unbind a snap pair: keymodes back to normal on both keys. The stale
+   *  SNAP bytes stay (official behaviour — the mode governs). */
+  async clearSnapPair(
+    a: number,
+    b: number,
+    { settleMs = 350 }: { settleMs?: number } = {},
+  ): Promise<void> {
+    await this.setMagnetismSlotSimple(MagnetParam.KeyMode, a, [KeyMode.Normal], { last: false, settleMs })
+    await this.setMagnetismSlotSimple(MagnetParam.KeyMode, b, [KeyMode.Normal], { last: true, settleMs })
+    const modes = await this.getKeyModes()
+    if ((modes[a]! & 0x7f) === KeyMode.Snap || (modes[b]! & 0x7f) === KeyMode.Snap)
+      throw new Error('snap clear verify failed: keymode still snap')
+  }
 }
 
 /** Rongyuan per-key parameter ids (extracted from official web-driver). */
@@ -174,6 +427,18 @@ export const MagnetParam = {
   Snap: 9, // MG-Snap / SOCD-ish flags
 } as const
 export type MagnetParam = (typeof MagnetParam)[keyof typeof MagnetParam]
+
+/** Per-key behaviour modes (KEYMODE byte, low 7 bits; bit7 = "fire").
+ *  Official switch table in _decodeMagnetismKeyModes / _magnetismModesOptionToNum. */
+export const KeyMode = {
+  Normal: 0,
+  Dks: 2,
+  Mt: 3,
+  TglHold: 4,
+  TglDots: 5,
+  Snap: 7, // snap/fast-stop SOCD pair, partner index lives in the SNAP array
+} as const
+export type KeyMode = (typeof KeyMode)[keyof typeof KeyMode]
 
 /** Step multiplier of the official app, keyed by firmware version
  *  (d[7] | d[8]<<8 of GET_INFOR). Raw wire value = UI mm * multiplier,

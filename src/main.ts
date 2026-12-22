@@ -1,5 +1,13 @@
-import { AkkoClient, magnetStepMultiplier } from './protocol/client'
+import { AkkoClient, MagnetParam, magnetStepMultiplier } from './protocol/client'
 import { LoggingTransport, WebHidTransport, hidFingerprint } from './protocol/transport'
+import { renderKeyboard } from './ui/keyboard'
+import { createEditor } from './ui/editor'
+import { createSocdPanel, type SnapPair } from './ui/socd'
+import { createLightPanel } from './ui/light'
+import { createSystemPanel } from './ui/system'
+import type { KbOption, SleepTime } from './protocol/client'
+import type { LightSetting } from './protocol/light'
+import { DEFAULT_RAW, KEYMAP } from './ui/model'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T
@@ -18,6 +26,171 @@ function logFrame(e: { dir: 'tx' | 'rx'; hex: string }) {
   frames.append(line)
   frames.scrollTop = frames.scrollHeight
   while (frames.children.length > 60) frames.firstChild!.remove()
+}
+
+const MAGNET_PAGES = 4 // 128 slots on the wire
+const EDIT_PARAMS = [
+  MagnetParam.Trigger,
+  MagnetParam.Release,
+  MagnetParam.RtTrigger,
+  MagnetParam.RtRelease,
+] as const
+
+interface DeviceState {
+  client: AkkoClient
+  stepMult: number
+  /** raw u16 arrays per MagnetParam, length 32*MAGNET_PAGES */
+  live: Record<number, Uint16Array>
+  pairs: SnapPair[]
+  light?: LightSetting
+  /** user picture: RGB per slot (128*3) */
+  pic?: Uint8Array
+  kbOpt?: KbOption
+  sleep?: SleepTime
+  rate?: number
+}
+
+const picColor = (pic: Uint8Array | undefined, slot: number) =>
+  pic ? (pic[slot * 3]! << 16) | (pic[slot * 3 + 1]! << 8) | pic[slot * 3 + 2]! : 0
+
+function picMap(pic: Uint8Array | undefined): Map<number, number> {
+  const m = new Map<number, number>()
+  if (pic) for (let s = 0; s < 128; s++) {
+    const c = picColor(pic, s)
+    if (c) m.set(s, c)
+  }
+  return m
+}
+
+let state: DeviceState | null = null
+
+const view = renderKeyboard($('keyboard'), (key) => {
+  if (!state) return
+  if (socd.handleKeyPick(key)) {
+    view.select(key.slot)
+    return
+  }
+  view.select(key.slot)
+  editor.show(key, state.stepMult)
+})
+const editor = createEditor($('editor'), {
+  getRaw: (slot, param) => state?.live[param]?.[slot] ?? DEFAULT_RAW.travel,
+  rtSupported: () => state !== null,
+  apply: (changes) => writeChanges(changes),
+  getPicColor: (slot) => picColor(state?.pic, slot),
+  applyPicColor: async (slot, rgb) => {
+    if (!state) throw new Error('нет устройства')
+    const pic = state.pic ? new Uint8Array(state.pic) : new Uint8Array(128 * 3)
+    pic[slot * 3] = (rgb >> 16) & 0xff
+    pic[slot * 3 + 1] = (rgb >> 8) & 0xff
+    pic[slot * 3 + 2] = rgb & 0xff
+    await state.client.setLightPicBytes(pic)
+    state.pic = pic
+    view.setColors(picMap(pic))
+  },
+})
+
+// initial paint: grey, unconfigured keyboard
+view.update(new Uint16Array(128), 200)
+
+let picMode = false
+const cmBtn = $('colormode')
+cmBtn.addEventListener('click', () => {
+  picMode = !picMode
+  view.setColorMode(picMode ? 'picture' : 'travel')
+  cmBtn.textContent = picMode ? '🎨 Картинка' : '🌡 Ход'
+})
+
+const socd = createSocdPanel($('socd'), {
+  ready: () => state !== null,
+  pairs: () => state?.pairs ?? [],
+  label: (slot) => KEYMAP.find((k) => k.slot === slot)?.label ?? `слот ${slot}`,
+  onChanged: () => {
+    socd.refresh()
+    view.setMarked(new Set((state?.pairs ?? []).flatMap((p) => [p.a, p.b])))
+  },
+  bind: async (a, b) => {
+    if (!state) throw new Error('нет устройства')
+    await state.client.setSnapPair(a, b)
+    state.pairs = await state.client.listSnapPairs()
+  },
+  unbind: async (a, b) => {
+    if (!state) throw new Error('нет устройства')
+    await state.client.clearSnapPair(a, b)
+    state.pairs = await state.client.listSnapPairs()
+  },
+})
+
+const light = createLightPanel($('light'), {
+  ready: () => state !== null,
+  current: () => state?.light,
+  apply: async (s) => {
+    if (!state) throw new Error('нет устройства')
+    await state.client.setLightSetting(s)
+    const back = await state.client.getLightSetting()
+    // the device may normalise the setting — show what it actually stored
+    state.light = back ?? s
+    light.show(state.light)
+  },
+})
+
+async function readAllMagnetism(client: AkkoClient) {
+  const live: Record<number, Uint16Array> = {}
+  for (const p of EDIT_PARAMS) live[p] = await client.getMagnetismArray(p, MAGNET_PAGES)
+  return live
+}
+
+const system = createSystemPanel($('system'), {
+  ready: () => state !== null,
+  option: () => state?.kbOpt,
+  sleep: () => state?.sleep,
+  rate: () => state?.rate,
+  setOption: async (o) => {
+    if (!state) throw new Error('нет устройства')
+    await state.client.setKbOption(o)
+    state.kbOpt = await state.client.getKbOption()
+    system.show(state.kbOpt)
+  },
+  setSleep: async (s) => {
+    if (!state) throw new Error('нет устройства')
+    await state.client.setSleepTime(s)
+    state.sleep = await state.client.getSleepTime()
+    system.show(undefined, state.sleep)
+  },
+  setRate: async (hz) => {
+    if (!state) throw new Error('нет устройства')
+    const ok = await state.client.setReportRate(hz)
+    state.rate = ok ? hz : undefined
+    $('rate').textContent = ok ? `⚡ ${hz >= 1000 ? hz / 1000 + 'k' : hz} Гц` : '—'
+    return ok
+  },
+})
+
+/** Write changed (slot,param) values, then verify with a re-read. */
+async function writeChanges(
+  changes: Array<{ slot: number; param: MagnetParam; raw: number }>,
+) {
+  if (!state) throw new Error('нет устройства')
+  const byParam = new Map<MagnetParam, Array<{ slot: number; raw: number }>>()
+  for (const c of changes) {
+    const list = byParam.get(c.param) ?? []
+    list.push({ slot: c.slot, raw: c.raw })
+    byParam.set(c.param, list)
+  }
+  for (const [param, list] of byParam) {
+    const current = state.live[param]!
+    const desired = current.slice()
+    for (const { slot, raw } of list) desired[slot] = raw
+    await state.client.setMagnetismSlots(param, desired, current)
+    const readback = await state.client.getMagnetismArray(param, MAGNET_PAGES)
+    for (const { slot, raw } of list)
+      if (readback[slot] !== raw)
+        throw new Error(
+          `slot ${slot}: записано ${readback[slot]}, ожидалось ${raw}`,
+        )
+    state.live[param] = readback
+  }
+  view.update(state.live[MagnetParam.Trigger]!, state.stepMult)
 }
 
 async function connect({ reconnectOnly = false } = {}) {
@@ -39,12 +212,28 @@ async function connect({ reconnectOnly = false } = {}) {
 
     const step = magnetStepMultiplier(i.fwVersion)
     $('model').textContent = `${i.modelId} — 5075 V5 HE TMR (ry1049es)`
-    $('fw').textContent = `v${i.fwVersion} (raw d7=${i.fwA} d8=${i.fwB}) · шаг ${1 / step} мм`
+    $('fw').textContent = `v${i.fwVersion} · шаг ${1 / step} мм`
     $('profile').textContent = String(await kb.getActiveProfile())
-    const bat = await kb.getBattery()
-    $('battery').textContent = bat > 0 ? `${bat}%` : '— (по проводу девайс отдаёт 0)'
+    const rate = await kb.getReportRate().catch(() => 0)
+    $('rate').textContent = rate ? `⚡ ${rate >= 1000 ? rate / 1000 + 'k' : rate} Гц` : '—'
     $('info').hidden = false
     $('diag').hidden = false
+
+    setStatus('Чтение магнитных параметров…')
+    const live = await readAllMagnetism(kb)
+    const pairs = await kb.listSnapPairs()
+    const lightSetting = await kb.getLightSetting()
+    const pic = await kb.getLightPicBytes()
+    const kbOpt = await kb.getKbOption().catch(() => undefined)
+    const sleep = await kb.getSleepTime().catch(() => undefined)
+    state = { client: kb, stepMult: step, live, pairs, light: lightSetting, pic, kbOpt, sleep, rate }
+    view.update(live[MagnetParam.Trigger]!, step)
+    view.setColors(picMap(pic))
+    socd.refresh()
+    view.setMarked(new Set(pairs.flatMap((p) => [p.a, p.b])))
+    if (lightSetting) light.show(lightSetting)
+    system.show(kbOpt, sleep, rate)
+
     setStatus('Подключено', 'ok')
   } catch (e) {
     setStatus(e instanceof Error ? e.message : String(e), 'err')
@@ -60,6 +249,9 @@ async function connect({ reconnectOnly = false } = {}) {
 }
 
 $('connect').addEventListener('click', () => void connect())
+
+// Info about the map even before connecting
+$('keycount').textContent = String(KEYMAP.length)
 
 // Re-attach silently to a previously-granted device. NEVER call
 // requestDevice() without a user gesture: on headless Chrome it stays

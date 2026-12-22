@@ -13,26 +13,79 @@
         --panel-2: #16161f;
         --line: #2c2c38;
         --accent: #7c5cff;
+        --accent-dim: #4b3aa8;
         --text: #e7e7ee;
         --muted: #8a8a99;
         --ok: #3ddc84;
         --err: #ff5c6c;
+        --radius: 12px;
       }
-      body { margin: 0; background: var(--bg); color: var(--text); min-height: 100vh; display: grid; place-items: center; }
-      main { max-width: 620px; width: 100%; padding: 2rem; }
-      h1 { font-size: 1.4rem; letter-spacing: .02em; }
-      .row { display: flex; gap: .7rem; align-items: center; margin: 1rem 0; }
-      button { font: inherit; padding: .6rem 1.3rem; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: inherit; cursor: pointer; }
-      button:hover { border-color: var(--accent); }
-      button:disabled { opacity: .5; cursor: default; }
-      #status { color: var(--muted); }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: radial-gradient(1200px 600px at 70% -10%, #171727 0%, var(--bg) 55%); color: var(--text); min-height: 100vh; }
+      header { display: flex; align-items: center; gap: 1rem; padding: 1rem 1.5rem; border-bottom: 1px solid var(--line); }
+      header h1 { font-size: 1.05rem; letter-spacing: .06em; text-transform: uppercase; margin: 0; flex: 1; }
+      header h1 b { color: var(--accent); }
+      #status { color: var(--muted); font-size: .9rem; }
       #status.ok { color: var(--ok); }
       #status.err { color: var(--err); }
-      .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.2rem; margin-top: 1rem; }
-      .grid { display: grid; grid-template-columns: auto 1fr; gap: .35rem 1.2rem; font-variant-numeric: tabular-nums; }
-      .grid dt { color: var(--muted); }
-      .grid dd { margin: 0; }
-      details { margin-top: 1rem; }
+      button { font: inherit; padding: .55rem 1.2rem; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: inherit; cursor: pointer; }
+      button:hover { border-color: var(--accent); }
+      button:disabled { opacity: .5; cursor: default; }
+      .chips { display: flex; gap: .5rem; flex-wrap: wrap; font-size: .8rem; color: var(--muted); }
+      .chips span { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: .2rem .7rem; }
+      main { display: grid; grid-template-columns: 1fr 320px; gap: 1.25rem; padding: 1.5rem; max-width: 1400px; margin: 0 auto; }
+      @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+      .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem 1.2rem; }
+      #keyboard svg.kb { width: 100%; height: auto; display: block; }
+      .kb .key { cursor: pointer; }
+      .kb .cap { fill: #22263a; stroke: #0b0b10; stroke-width: 1.5; }
+      .kb .key:hover .cap { stroke: var(--accent); }
+      .kb .key.sel .cap { stroke: var(--accent); stroke-width: 2.5; filter: drop-shadow(0 0 6px var(--accent-dim)); }
+      .kb .key.pair .cap { stroke: var(--ok); stroke-width: 2; }
+      .kb text { font: 8px ui-monospace, monospace; fill: #cfd0e6; pointer-events: none; }
+      .kb text.val { fill: #9aa0d0; font-size: 7px; }
+      #editor h2 { margin: 0 0 .2rem; font-size: 1.05rem; }
+      #editor .hint { color: var(--muted); font-size: .8rem; min-height: 1.2em; margin-bottom: .8rem; }
+      #editor .slider { display: grid; grid-template-columns: 1fr auto; gap: .2rem .6rem; margin: .55rem 0; align-items: center; }
+      #editor .slider span { color: var(--muted); font-size: .85rem; }
+      #editor .slider output { font: .85rem ui-monospace, monospace; color: var(--accent); }
+      #editor .slider input { grid-column: 1 / -1; accent-color: var(--accent); width: 100%; }
+      #editor .rt { border-top: 1px dashed var(--line); margin-top: .8rem; padding-top: .4rem; }
+      #editor .btns { display: flex; gap: .6rem; margin-top: 1rem; }
+      #system .chkrow { display: flex; flex-direction: column; gap: .4rem; margin-top: .6rem; }
+      #system .sleepbox { display: flex; flex-direction: column; gap: .5rem; margin-top: .9rem; border-top: 1px solid var(--line); padding-top: .7rem; }
+      #editor .colorrow { display: flex; gap: .6rem; align-items: center; margin-top: .9rem; }
+      #editor .colorrow span { color: var(--muted); font-size: .85rem; flex: 1; }
+      #editor .colorrow input[type=color] { width: 44px; height: 30px; background: none; border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
+      #editor .colorrow button { padding: .3rem .8rem; font-size: .85rem; }
+      #editor .btns button:first-child { border-color: var(--accent-dim); }
+      #editor [data-msg] { margin-top: .7rem; font-size: .8rem; }
+      #socd h2 { margin: 0 0 .2rem; font-size: 1.05rem; }
+      #socd .hint { color: var(--muted); font-size: .8rem; min-height: 1.2em; margin-bottom: .6rem; }
+      #socd .btns { display: flex; gap: .6rem; }
+      #socd button { padding: .4rem 1rem; font-size: .9rem; }
+      #socd .pairs { margin-top: .7rem; display: flex; flex-direction: column; gap: .4rem; }
+      #socd .pair { display: flex; justify-content: space-between; align-items: center; border: 1px solid var(--line); border-radius: 8px; padding: .35rem .6rem; font-size: .9rem; }
+      #socd .pair button { padding: .15rem .7rem; font-size: .8rem; color: var(--err); }
+      #info .grid { display: grid; grid-template-columns: auto 1fr; gap: .3rem 1rem; font-variant-numeric: tabular-nums; font-size: .9rem; }
+      #light h2 { margin: 0 0 .4rem; font-size: 1.05rem; }
+      #light .hint { color: var(--muted); font-size: .8rem; min-height: 1.2em; margin-top: .5rem; }
+      #light .fld { display: grid; gap: .2rem; font-size: .85rem; color: var(--muted); margin-bottom: .5rem; }
+      #light select { font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: .35rem .5rem; }
+      #light input[type=color] { width: 100%; height: 34px; background: none; border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
+      #light .slider { display: grid; grid-template-columns: 1fr auto; gap: .2rem .6rem; margin: .5rem 0; align-items: center; }
+      #light .slider span { color: var(--muted); font-size: .85rem; }
+      #light .slider output { font: .85rem ui-monospace, monospace; color: var(--accent); }
+      #light .slider input { grid-column: 1 / -1; accent-color: var(--accent); width: 100%; }
+      #light .row2 { display: flex; gap: .8rem; align-items: end; }
+      #light .row2 .fld { flex: 1; margin-bottom: 0; }
+      #light .chk { display: flex; gap: .4rem; align-items: center; font-size: .85rem; color: var(--muted); padding-bottom: .4rem; }
+      #light .btns { display: flex; gap: .6rem; margin-top: .8rem; }
+      #light .btns button { border-color: var(--accent-dim); }
+      #info dt { color: var(--muted); }
+      #info dd { margin: 0; }
+      aside { display: flex; flex-direction: column; gap: 1.25rem; }
+      details { margin: 0 1.5rem 1.5rem; }
       summary { color: var(--muted); cursor: pointer; }
       #frames { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: .8rem; font: 11px/1.6 ui-monospace, monospace; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
       #frames .tx { color: var(--accent); }
@@ -40,25 +93,36 @@
     </style>
   </head>
   <body>
-    <main>
-      <h1>Akko 5075 V5 TMR</h1>
-      <div class="row">
-        <button id="connect">Подключить</button>
-        <span id="status">Не подключено</span>
+    <header>
+      <h1><b>Akko</b> 5075 V5 TMR · Web Driver</h1>
+      <div class="chips" id="chips">
+        <span id="model">не подключено</span>
+        <span id="fw">—</span>
+        <span id="profile">—</span>
+        <span id="rate">—</span>
       </div>
-      <section id="info" class="card" hidden>
-        <dl class="grid">
-          <dt>Модель</dt><dd id="model">—</dd>
-          <dt>Прошивка</dt><dd id="fw">—</dd>
-          <dt>Профиль</dt><dd id="profile">—</dd>
-          <dt>Батарея</dt><dd id="battery">—</dd>
-        </dl>
-      </section>
-      <details id="diag" hidden>
-        <summary>Диагностика обмена (первый браузерный запуск транспорта)</summary>
-        <div id="frames"></div>
-      </details>
+      <span id="status">Не подключено</span>
+      <button id="colormode" title="Окраска: значения хода / цвета подсветки">🌡 Ход</button>
+      <button id="connect">Подключить</button>
+    </header>
+    <main>
+      <section class="card" id="keyboard" aria-label="Клавиатура"></section>
+      <aside>
+        <section class="card" id="editor"></section>
+        <section class="card" id="socd"></section>
+        <section class="card" id="light"></section>
+        <section class="card" id="system"></section>
+        <section class="card" id="info" hidden>
+          <dl class="grid">
+            <dt>Слотов карты</dt><dd id="keycount">—</dd>
+          </dl>
+        </section>
+      </aside>
     </main>
+    <details id="diag" hidden>
+      <summary>Диагностика обмена</summary>
+      <div id="frames"></div>
+    </details>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

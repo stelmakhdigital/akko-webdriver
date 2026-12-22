@@ -147,14 +147,139 @@
 - UI-ФИХА: load-time НИКОГДА не зовёт requestDevice (без gesture вешает очередь chooser-ов
   на весь профиль-сессию); только reconnect() через getDevices, пикер — по клику.
 
+## Этап 2.2: карта слотов + редактор per-key RT (2026-12-23)
+- КАРТА СЛОТОВ РЕШЕНА ИЗ ИСХОДНИКОВ: индекс магнитного массива = raw-индекс квада
+  в defaultMatrix класса **J8** (research/akko-cloud-v4/app/dist/js/ca6eb213.js, кейс
+  `case"ry5088_akko_5075_us_tmr_3m_8k_8k_ry1049es":return new J8`). Официалы: l=new
+  Array(128), l[findIndexInDefaultMatrix(original,index)]=n (0b4a2403.js: slot=s/4,
+  т.е. СЫРОЙ индекс квада, НЕ сжатый порядок), пустые квады в прошивку уходят НУЛЯМИ,
+  write-страниц ceil(128*2/56)=5. ПОРЯДОК — СТОЛБЦАМИ МАТРИЦЫ (Esc,`,Tab,Caps,LShift,
+  LCtrl,F1,D1,Q,A,...), НЕ row-major — первая наивная догадка «n1=keyLayout=порядок
+  слотов» была НЕВЕРНА (n1 — только UI-порядок подписей).
+- Квад = 4 байта [p0,p1,p2,p3]: [0,0,usage,0]=kbd usage; [3,0,233/234,0]=VolumeUp/Down
+  (consumer, повороты ноба); [10,14,0,0]=нажатие ноба (键盘亮度3); [13,2,1/2,0]=
+  LEDBIRINC/DEC. Всего 87 addressable слотов, пустые: 10,23,29,35,47,53,75,84,93..95,98..127.
+  Якоря: Escape=0, Q=8, Space=41, Fn=65, F12=72, Del=78, Enter=81, RArrow=89, VolUp=90,
+  KnobPress=92, LED±=96/97.
+- usage→keycode: из собственных {code,value,x,y,w,h}-таблиц index.291e3a00.js; геометрия
+  клавиш — SVG-компонент 4791d641.js (<g id="#Keycode"><rect/>; knob — <circle id="Knob">).
+  Итог: src/device/keymap.json (87 записей: slot,key,usage,knob,x,y,w,h,label),
+  генератор scripts/extract-keymap.py — воспроизводимо.
+- UI (этап 2.2b): дашборд вместо страницы подключения — header (chips model/fw/profile/
+  battery + статус + connect), SVG-клавиатура из keymap.json (клик → выбор, окраска кап
+  по актуации: короткая=accent #7c5cff → длинная=слейт; значение мм в углу капа),
+  редактор: слайдеры актуация/отпускание (0.10–3.30 шаг 0.005) + RT вниз/вверх
+  (0.01–0.50), «Применить» (diff-write страниц через setMagnetismSlots) и «На все
+  клавиши»; после записи read-back сверка (несовпадение = бросок в msg).
+  src/ui/{model,keyboard,editor}.ts + tests/model.test.ts (якоря карты, clamp, цвета,
+  changedWritePages). 28/28, tsc/lint/build 0. resolveJsonModule включён в tsconfig.
+- Не проверено в браузере (2.2c): чтение 4 параметров с железа + применение. Ждём
+  прогона пользователем в Chromium на Mac (tunnel 5173/5174).
+- ЖИВЬЕ ПОДТВЕРЖДЕНО (2026-12-23, Chromium/Mac): чтение — «Подключено», все 4 параметра,
+  якорь слот 80 = \| usage 0x31, raw 400/400/20/20 == снапшот. Запись — «Применить» на \
+  (актуация), «по ощущениям раньше нажимается», возврат ок. Фиксы по гону: удалён
+  мёртвый $('workspace') (TypeError 'hidden'), в output слайдеров добавлен raw,
+  подпись ноба 'Knob'. Добавлена кнопка «Сброс» (клавиша → 2.00/2.00/0.10/0.10,
+  тот же diff+read-back путь). ЭТАП 2.2 ЗАКРЫТ.
+
+## Этап 2.3: SOCD / Snap-пары (2026-12-23)
+- Реверс из Akko Cloud (295b1b1f.js): setSnapKeySimple пишет 4 simple-кадра: keymode[A]=snap|fire<<7,
+  keymode[B]=..., snap[A]=B, snap[B]=A (last=1 на последнем). SIMPLE-режим 0x65:
+  [65,param,MODE=0,SLOT,LAST,...bytes] (MODE=0 — одиночный слот, MODE=1 — страничный
+  режим для travel). Ширина: keymode=1Б, travel=2Б (u16le), snap=1Б (партнёр≤127).
+- KEYMODE(7)=1 БАЙТ/СЛОТ (не u16!): _getMulitMagnetismCMD(7,2)=2 стр=128Б, t[slot] прямо.
+  Modes: 0 normal,2 dks,3 mt,4 tgl_hold,5 tgl_dots,7 snap; bit7=fire.
+- Распад = keymode→0 на оба (snap-байты не трогаем, режим ими управляет — как официалы).
+- Клиент: getMagnetismBytes, setMagnetismSlotSimple, getKeyModes/getSnapMap/listSnapPairs,
+  setSnapPair/clearSnapPair (оба с read-back верификацией, бросок при расхождении).
+  KeyMode константа.
+- MOCK width-aware: keymode 1Б/слот, travel/snap u16; simple-write (mode0) пишем по slot*width.
+  ВАЖНО фикс clients: все GET magnetism с acceptZero (пустые слоты реально нулевые, ретрай
+  «не ответил» был ложным — 6 тестов падали «device did not answer 0xe5»).
+- UI: панель SOCD (src/ui/socd.ts) — «Создать пару» → клик A → клик B (binding с верификацией),
+  список пар + «Убрать». view.setMarked — зелёный контур на snap-клавишах.
+  main.ts: state.pairs, listSnapPairs при коннекте. 34/34 теста, tsc/lint/build 0.
+- Не проверено живьём: bind/unbind пары на железе (bridge/Chromium). Прогон: создать A/D,
+  убрать, перечитать.
+
+## Этап 2.4: подсветка (2026-12-23)
+- Кодек src/protocol/light.ts — зеркало get/setLightSetting базового класса.
+  GET 0x87 (данные с байта1, без ЧКЗ) / SET 0x07 (**BIT8** чексума, байт[8]).
+  25 эффектов LIGHTLIST. byte4=option<<4|mode: mode6=DAZZLE/7=NORMAL→RGB как есть;
+  mode0..5→цвет = COMMONCOLOR[mode] (0 red,1 green,2 blue,3 0xFF5500,4 0x7700FF,5 0xFFFF00).
+  Белый на проводе 0xFAFFFA (16449530) ⇄ 0xFFFFFF в UI. MusicFollow: dazzle=mode0.
+  LightUserPicture: byte4=option<<4, RGB байты = 0/200/200.
+- User picture GET 0x8c [0,page] ×6 = RGB по 3 байта/слот (getLightPicBytes, acceptZero).
+  Запись 0x0c и per-key окраска SVG — ещё не сделаны.
+- UI панель #light (src/ui/light.ts): select эффекта (русские подписи), слайдеры
+  скорости/яркости, color input, dazzle-чекбокс, Применить (после записи перечитывает
+  и показывает что реально сохранилось). main: state.light, getLightSetting при connect.
+- Live capture GET_LEDPARAM.hex декодирован и закреплён тестом. 44/44, tsc/lint/build 0.
+- НЕ проверено живьём: смена эффекта/цвета на железе (write виден — хороший кенди-тест).
+
+## Этап 2.5: per-key RGB (2026-12-23)
+- Запись user picture 0x0c (официальный _setLightPic): заголовок [0c,0,len&0xff,len>>8,page]
+  (len=384=128×3 → байты 80 01) + 56B с байта 8, 7 кадров (7*56≥384), BIT7, БЕЗ last-флага.
+  Клиент setLightPicBytes + read-back всего стора. getLightPicBytes (0x8c [0,page]×6) был.
+- Mock: picture-стор (0x0c пишем page=data[4], 0x8c читаем page=data[2]).
+- UI: view.setColorMode('travel'|'picture') + setColors(map slot→rgb); тумблер в шапке
+  🌡 Ход / 🎨 Картинка; color-picker + «Записать» в редакторе клавиши (getPicColor/applyPicColor
+  хуки; чистый colorRow для клавиш с usage!=null). state.pic (128*3), читается при connect.
+- 47/47 тестов, tsc/lint/build 0. НЕ проверено живьём (смена цвета + картинка на железе,
+  эффект должен быть LightUserPicture чтобы было видно).
+
+## Этап 2.6: СЕМЕЙНЫЙ FIX подсветки (2026-12-23, важно!)
+- Цепочка J8(3800): `J8 → i (ca6eb213) → t (295b1b1f)` — НЕ базовый 0b4a2403!
+  Светлые методы не переопределены в i/J8, константы — да.
+- Истинные константы: MAXSPEED=**3**, DAZZLE=**7**, NORMAL=**8**, LightList t —
+  **26 эффектов** (UserPicture=13, MusicFollow3=20, ScreenColor=21, MusicFollow2=22,
+  UserColor=25), COMMONCOLOR i: 0 red,1 green,2 blue,3 0xFFCC00,4 0x7700FF,5 0xFFFF00,6 white.
+- lightLayout 3800 = `ge`: 23 эффекта UI-порядка, яркость 0..4, maxSpeed 4 (0 для
+  AlwaysOn/UserPicture/ScreenColor), русские опции (Змейка Зигзаг/Петля, Волна
+  null/null/Вниз/Вверх, Калейдоскоп наружу/внутрь, Кольца против/по ч.с., Фейерверк
+  вправо/влево, UserPicture схемы 1..5, MusicFollow2 upright/separate/intersect).
+  MusicFollow3/UserColor в UI модели нет. normalizeLightOption → первый валидный.
+- Picture формат семейства: GET `[8c,layer,255,page]`×6; SET `[0c,layer,255,page,
+  size,hi]`+56B@8 ×7, size=56 кроме page6=42/hi=1 (зашитые 378B — байты 378..383
+  недоступны записи!). Мой прежний формат [0c,0,lenLo,lenHi,page] был от base — исправлено.
+- Карточка 3800: travel max **3.4** (было 3.3), firePress/Lift 0.005..2.5 (RT_MAX был 0.5!),
+  sleep 60..3600, deep 600..3600, knob=громкость. → model.ts обновлён.
+- light.ts переписан (LIGHT_LAYOUT + MAXSPEED=3 + режимы 7/8), ui/light.ts на LIGHT_LAYOUT
+  (опции эффектов, пер-effect maxSpeed), клиент picture на семейный формат, mock page
+  GET=[3]/размер write. 47/47, capture-тест: speed=1 (3-2), зелёный из COMMONCOLOR[1].
+- УРОК: зеркалить методы надо с РЕАЛЬНОЙ цепочки наследования модели, base-класс
+  0b4a2403 — другое семейство (у него 25 эффектов, MAXSPEED 4, DAZZLE 6/NORMAL 7).
+
+## Этап 2.7: Системные настройки (2026-12-23)
+- KBOPTION (SET 0x06 / GET 0x86): GET[1]=system(win/mac/ios/android), [2]=fnIndex,
+  [3]=win-lock, [4]=RTStab raw (>5→0, иначе ×25мс), [5]=WASD↔стрелки. SET[2,3,4,5]=
+  fn,lock,rtStab/25,wasd — system НЕ пишет. getKbOption/setKbOption (read-back).
+- SLEEP (SET 0x12 / GET 0x92): u16le на 8/10/12/14 = time_bt,time_24,deep_bt,deep_24 (сек).
+  getSleepTime/setSleepTime (объект SleepTime, read-back). Старый getSleepTime
+  возвращал Uint8Array — заменён.
+- REPORT (SET 0x03 / GET 0x83): enum 0..6 = 8000..125 Гц. **GET_BATTERY 0x83 был
+  ошибкой** — семейства НЕ имеет getBattery; 0x83 = GET_REPORT. getBattery удалён,
+  getReportRate/setReportRate (setReportRate => bool: false если read-back не совпал/
+  устройство переподключилось после смены частоты). В шапке вместо батареи — ⚡частота.
+- Панель #system (src/ui/system.ts): частота + Применить, win-lock, WASD, RT-stab 0..125,
+  сон 24Г/BT 1..60 мин + deep 10..60. state.kbOpt/sleep/rate; reads в connect с catch→undefined.
+- 6 тестов (tests/system.test.ts, stateful SysMock). 53/53, tsc/lint/build 0.
+
 ## Следующие шаги
 - [x] Этап 0 ядро: транспорт+идентификация подтверждены, команда tables 133 (research/PROTOCOL.md)
 - [x] Read-only дампы GET_* (infor/magnetism/debounce/...) → векторы в research/captures
 - [x] Реверс per-key RT чтение+запись (0xE5/0x65): единица 0.005 (fw1298), round-trip live, откат сверен
 - [x] Этап 1: TS-библиотека (pnpm+vite+vitest, mock+эмулятор) — 15/15, lint=0, build=0
 - [x] Этап 1.2: магнитный WRITE-движок (setMagnetismChunk/Slots) — готов для UI-редактора
-- [ ] Этап 2.1: WebHID-подключение в браузере + device info (fwVersion 1298, battery) — GUI-тест
-- [ ] Этап 2.2: per-key actuation/RT редактор поверх setMagnetismSlots (безопасно: diff+read-back)
-- [ ] Остальное (keymap/macros/lighting/SOCD) — в roadmap.md; keymap 0x89 лэйаут не раскрыт
-- Прочее — в roadmap.md
+- [x] Этап 2.1: WebHID-подключение в браузере + device info — проверено Chromium 159/Mac
+- [x] Этап 2.2a/b: карта слотов + редактор RT (diff+read-back) — код и тесты готовы
+- [x] Этап 2.2c: прогон редактора в браузере на железе (Mac, tunnel) — \` live-применение,
+      read-back 400/400/20/20
+- [x] Этап 2.3: SOCD/snap-пары (simple per-slot write, KEYMODE=1Б, SNAP=партнёр) — код+тесты
+- [x] Этап 2.4-2.6: подсветка + per-key RGB + СЕМЕЙНЫЙ FIX (J8→i→t: MAXSPEED=3,
+      DAZZLE=7/NORMAL=8, LightList 26, LIGHT_LAYOUT(ge), picture [8c/0c,layer,255,page])
+- [x] Этап 2.7: система (KBOPTION/sleep/report; GET_BATTERY был ошибкой→GET_REPORT)
+- [ ] Живые прогоны 2.3/2.4/2.7 в Chromium (snap-пара, эффект «Своя картинка», сон/частота)
+- [ ] Keymap/layers (0x89 эхо — тупик), macros 0x0B/0x8B, knob — в roadmap.md
+- [ ] Коммиты 2.2..2.7 — жду разрешения (53 теста зелёные)
 
