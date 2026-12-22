@@ -110,6 +110,8 @@
       #keymap .btns { display: flex; gap: .6rem; margin-top: .6rem; }
       #keymap h3 { font-size: .9rem; margin: 1rem 0 .4rem; }
       #keymap .diffs { display: flex; flex-direction: column; gap: .35rem; }
+      #keymap .knobrow { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-bottom: .5rem; }
+      #keymap .knobrow span { flex: 1 1 100%; font-size: .9rem; }
       #keymap .hint { color: var(--muted); font-size: .8rem; margin-top: .5rem; }
       #firmware h2 { margin: 0 0 .4rem; font-size: 1.05rem; }
       #firmware .fld { display: grid; gap: .2rem; font-size: .85rem; color: var(--muted); margin-bottom: .5rem; }
@@ -120,12 +122,12 @@
       #firmware .hint { color: var(--muted); font-size: .8rem; margin-top: .5rem; }
       #info dt { color: var(--muted); }
       #info dd { margin: 0; }
-      .tabs { display: flex; gap: .4rem; margin-bottom: -1.25rem; }
-      .tabs [role=tab] { flex: 1 1 0; min-width: 0; padding: .55rem .2rem; font-size: .85rem; border-radius: 10px 10px 0 0; border-bottom: 2px solid transparent; }
+      .tabs { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: -1.25rem; }
+      .tabs [role=tab] { flex: 1 1 22%; min-width: 0; padding: .55rem .2rem; font-size: .85rem; border-radius: 10px 10px 0 0; border-bottom: 2px solid transparent; }
       .tabs [role=tab][aria-selected=true] { border-color: var(--accent); background: var(--panel); color: var(--text); }
       #keyboard { align-self: start; }
       @media (min-width: 1001px) { #keyboard { position: sticky; top: 1rem; } }
-      @media (max-width: 700px) { .tabs { flex-wrap: wrap; } .tabs [role=tab] { flex: 1 1 30%; padding: .55rem .2rem; font-size: .85rem; } }
+      @media (max-width: 700px) { .tabs [role=tab] { flex: 1 1 30%; padding: .55rem .2rem; font-size: .85rem; } }
       aside { display: flex; flex-direction: column; gap: 1.25rem; }
       details { margin: 0 1.5rem 1.5rem; }
       summary { color: var(--muted); cursor: pointer; padding: .6rem 0; }

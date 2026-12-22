@@ -87,7 +87,10 @@ firmware update. Дизайн — тёмный дашборд (Wooting Hub-ст�
       вкладка «Раскладка» (key/forbidden/macro); 70/70, run-7 чистый
 - [ ] Живые проверки: макросы (число слотов, clear), keymap, snap, подсветка, система
 - [x] Этап 3 — прошивка USB (boot 0x7F, BA C0/C2, чанки 64Б); UI с двойным подтверждением
-- [ ] Этап 4 — доставка: README+udev, CI, Cloudflare Pages
+- [x] Этап 4 — доставка: README, GitHub Actions (lint/test/build), wrangler.toml.
+      CI зелёный (run 51117381570). Репозиторий в SHA-256 — CI делает ручной
+      checkout с --object-format=sha256. Осталось вручную: создать проект
+      Cloudflare Pages (сборка `pnpm build`, вывод `dist`)
 - [ ] Живые проверки всего (клавиатура на Mac): keymap, макросы, прошивка
 - [ ] Дизайн-токены, темы, пустые/ошибочные состояния, адаптив
 - [ ] udev-правило + README (Linux/Chrome)

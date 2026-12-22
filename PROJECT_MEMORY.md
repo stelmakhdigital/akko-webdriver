@@ -312,4 +312,7 @@
       сырые 64Б чанки, [BA C2] проверка (byteSum); вкладка «Прошивка»
       (файл .bin, чекбокс + confirm, прогресс); 77/77, run-8 чистый.
       НЕ проверено живьём: boot VID/PID, интерфейс в boot-режиме
+- [x] Этап 4 — доставка: README, CI (ручной sha256-checkout, tsc 5.9 в
+      devDeps), wrangler.toml; CI зелёный, run 51117381570. Вручную
+      остался только проект Cloudflare Pages
 

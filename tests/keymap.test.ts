@@ -11,6 +11,8 @@ describe('keymap quads (matrixToConfigs / configToMatrix)', () => {
     expect(quadToBinding([9, 2, 7, 0])).toEqual({ type: 'macro', macroType: 'touch_repeat', macroIndex: 7 })
     expect(quadToBinding([1, 0, 0, 0])).toEqual({ type: 'unknown', quad: [1, 0, 0, 0] })
     expect(quadToBinding([0, 4, 30, 0])).toEqual({ type: 'unknown', quad: [0, 4, 30, 0] }) // combo with skey: not plain
+    expect(quadToBinding([3, 0, 233, 0])).toEqual({ type: 'consumer', usage: 233 }) // knob left: VolumeUp
+    expect(quadToBinding([3, 0, 234, 0])).toEqual({ type: 'consumer', usage: 234 })
   })
 
   it('round-trips bindings', () => {
@@ -18,6 +20,7 @@ describe('keymap quads (matrixToConfigs / configToMatrix)', () => {
       { type: 'key' as const, usage: 30 },
       { type: 'forbidden' as const },
       { type: 'macro' as const, macroType: 'on_off' as const, macroIndex: 12 },
+      { type: 'consumer' as const, usage: 232 },
     ])
       expect(quadToBinding(bindingToQuad(b))).toEqual(b)
   })

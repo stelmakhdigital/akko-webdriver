@@ -1,4 +1,4 @@
-import { bindingLabel, bindingToQuad, decodeKeymap, FACTORY_MATRIX, quadToBinding, type Binding } from '../protocol/keymap'
+import { bindingLabel, bindingToQuad, CONSUMER_KEYS, decodeKeymap, FACTORY_MATRIX, KNOB_SLOTS, quadToBinding, type Binding } from '../protocol/keymap'
 import { KEYMAP } from './model'
 
 export interface KeymapHooks {
@@ -37,6 +37,8 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
       <button data-apply>Применить</button>
       <button data-restore>Вернуть заводское</button>
     </div>
+    <h3>Крутилка</h3>
+    <div class="knobrows" data-knob></div>
     <h3>Изменённые клавиши</h3>
     <div class="diffs" data-diffs></div>
     <div class="hint" data-msg></div>
@@ -73,6 +75,51 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
   kindSel.addEventListener('change', syncForm)
   syncForm()
 
+  const knobBox = q('[data-knob]')!
+
+  const renderKnob = () => {
+    const live = cache.get(Number(layerSel.value))
+    knobBox.replaceChildren()
+    for (const { slot, label } of KNOB_SLOTS) {
+      const row = document.createElement('div')
+      row.className = 'knobrow'
+      const cur: Binding = live ? quadToBinding([...live.subarray(slot * 4, slot * 4 + 4)] as [number, number, number, number]) : { type: 'unknown', quad: [0, 0, 0, 0] }
+      const head = document.createElement('span')
+      head.textContent = `${label}: ${live ? bindingLabel(cur) : '—'}`
+      const kind = document.createElement('select')
+      kind.setAttribute('aria-label', `${label}: тип`)
+      for (const [v, t] of [['consumer', 'Медиа'], ['key', 'Клавиша'], ['forbidden', 'Отключить']] as const) {
+        const o = document.createElement('option')
+        o.value = v; o.textContent = t
+        kind.append(o)
+      }
+      kind.value = cur.type === 'key' ? 'key' : cur.type === 'consumer' ? 'consumer' : 'forbidden'
+      const value = document.createElement('select')
+      value.setAttribute('aria-label', `${label}: значение`)
+      const fillValue = () => {
+        value.replaceChildren()
+        const list = kind.value === 'consumer' ? CONSUMER_KEYS.map((c) => ({ value: String(c.usage), text: c.label })) : keyOptions.map((k) => ({ value: String(k.usage), text: `${k.label} (0x${k.usage!.toString(16)})` }))
+        for (const item of list) {
+          const o = document.createElement('option')
+          o.value = item.value; o.textContent = item.text
+          value.append(o)
+        }
+        value.value = String((cur.type === 'consumer' || cur.type === 'key') && kind.value === cur.type ? cur.usage : list[0]?.value ?? '')
+        value.hidden = kind.value === 'forbidden'
+      }
+      fillValue()
+      kind.addEventListener('change', fillValue)
+      const apply = document.createElement('button')
+      apply.textContent = 'Записать'
+      apply.addEventListener('click', () => {
+        const b: Binding = kind.value === 'consumer' ? { type: 'consumer', usage: Number(value.value) } : kind.value === 'key' ? { type: 'key', usage: Number(value.value) } : { type: 'forbidden' }
+        void doWrite(slot, bindingToQuad(b), `${label} обновлено ✓`)
+      })
+      row.append(head, kind, value, apply)
+      knobBox.append(row)
+    }
+  }
+
   const render = () => {
     const layer = Number(layerSel.value)
     const live = cache.get(layer)
@@ -99,6 +146,7 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
       if (live) cur = quadToBinding([...live.subarray(selected * 4, selected * 4 + 4)] as [number, number, number, number])
       selInfo.textContent = `Выбрано: ${key?.label ?? `слот ${selected}`} · сейчас: ${bindingLabel(cur)}`
     }
+    renderKnob()
   }
 
   const load = async () => {
@@ -114,14 +162,14 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
   }
   layerSel.addEventListener('change', () => void load())
 
-  const doWrite = async (quad: [number, number, number, number], ok: string) => {
-    if (!h.ready() || selected === null) {
-      msg.textContent = 'Сначала выберите клавишу'
+  const doWrite = async (slot: number, quad: [number, number, number, number], ok: string) => {
+    if (!h.ready()) {
+      msg.textContent = 'Подключите клавиатуру'
       return
     }
     msg.textContent = 'Запись…'
     try {
-      await h.apply(Number(layerSel.value), selected, quad)
+      await h.apply(Number(layerSel.value), slot, quad)
       cache.delete(Number(layerSel.value))
       await load()
       msg.textContent = ok
@@ -130,16 +178,20 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
     }
   }
   q('[data-apply]')!.addEventListener('click', () => {
+    if (selected === null) {
+      msg.textContent = 'Сначала выберите клавишу'
+      return
+    }
     const b: Binding =
       kindSel.value === 'forbidden'
         ? { type: 'forbidden' }
         : kindSel.value === 'macro'
           ? { type: 'macro' as const, macroType: mtypeSel.value as 'repeat_times' | 'on_off' | 'touch_repeat', macroIndex: Number(macroSel.value) }
           : { type: 'key', usage: Number(keySel.value) }
-    void doWrite(bindingToQuad(b), 'Назначение записано ✓')
+    void doWrite(selected ?? -1, bindingToQuad(b), 'Назначение записано ✓')
   })
   q('[data-restore]')!.addEventListener('click', () =>
-    void doWrite([...FACTORY_MATRIX.subarray(selected! * 4, selected! * 4 + 4)] as [number, number, number, number], 'Заводское назначение восстановлено ✓'),
+    void doWrite(selected ?? -1, [...FACTORY_MATRIX.subarray(selected! * 4, selected! * 4 + 4)] as [number, number, number, number], 'Заводское назначение восстановлено ✓'),
   )
 
   render()
