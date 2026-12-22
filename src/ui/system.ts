@@ -17,10 +17,10 @@ const opts = (from: number, to: number, step = 1) => {
   return out
 }
 
-function sleepSelect(host: HTMLElement, name: string, lo: number, hi: number) {
+function sleepSelect(host: HTMLElement, key: string, label: string, lo: number, hi: number) {
   const row = document.createElement('label')
   row.className = 'fld'
-  row.innerHTML = `<span>${name}</span><select data-${name}></select>`
+  row.innerHTML = `<span>${label}</span><select data-${key}></select>`
   const sel = row.querySelector('select')!
   for (const m of opts(lo, hi)) {
     const o = document.createElement('option')
@@ -70,9 +70,9 @@ export function createSystemPanel(host: HTMLElement, h: SystemHooks) {
   const sleepBox = document.createElement('div')
   sleepBox.className = 'sleepbox'
   host.insertBefore(sleepBox, msg)
-  const s24 = sleepSelect(sleepBox, 'sleep24', 1, 60)
-  const sBt = sleepSelect(sleepBox, 'sleepBt', 1, 60)
-  const sDeep = sleepSelect(sleepBox, 'deepBt', 10, 60)
+  const s24 = sleepSelect(sleepBox, 'sleep24', 'Сон · провод', 1, 60)
+  const sBt = sleepSelect(sleepBox, 'sleepBt', 'Сон · BT', 1, 60)
+  const sDeep = sleepSelect(sleepBox, 'deepBt', 'Глубокий сон · BT', 10, 60)
   const sleepApply = document.createElement('div')
   sleepApply.className = 'btns'
   sleepApply.innerHTML = '<button data-sleepapply>Применить сон</button>'

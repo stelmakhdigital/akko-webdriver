@@ -29,7 +29,7 @@ export function renderKeyboard(
   const baseMaxY = Math.max(...drawn.map((k) => (k.y ?? 0) + (k.h ?? 0))) + 8
   // heat legend occupies the bottom strip of the viewBox
   const legendY = baseMaxY + 6
-  const maxY = legendY + 20
+  const maxY = legendY + 32
 
   const svg = document.createElementNS(SVG_NS, 'svg')
   svg.setAttribute('viewBox', `0 0 ${maxX} ${maxY}`)
@@ -120,6 +120,19 @@ export function renderKeyboard(
     t.textContent = label
     legend.append(t)
   }
+  // RT-dot key: accent dot = this key's RT differs from the factory 0.10 mm
+  const dotKey = document.createElementNS(SVG_NS, 'circle')
+  dotKey.setAttribute('cx', '1')
+  dotKey.setAttribute('cy', String(legendY + 26))
+  dotKey.setAttribute('r', '3')
+  dotKey.setAttribute('class', 'rt-dot')
+  legend.append(dotKey)
+  const dotLabel = document.createElementNS(SVG_NS, 'text')
+  dotLabel.setAttribute('x', '8')
+  dotLabel.setAttribute('y', String(legendY + 29))
+  dotLabel.setAttribute('class', 'legend-label')
+  dotLabel.textContent = 'RT изменён'
+  legend.append(dotLabel)
   svg.append(legend)
 
   host.replaceChildren(svg)

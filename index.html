@@ -27,7 +27,7 @@
       [hidden] { display: none !important; }
       body { margin: 0; background: radial-gradient(1200px 600px at 70% -10%, #171727 0%, var(--bg) 55%); color: var(--text); min-height: 100vh; }
       header { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem 1rem; padding: 1rem 1.5rem; border-bottom: 1px solid var(--line); }
-      header h1 { font-size: 1.05rem; letter-spacing: .06em; text-transform: uppercase; margin: 0; flex: 1 1 12rem; min-width: 0; }
+      header h1 { font-size: 1.05rem; letter-spacing: .06em; text-transform: uppercase; margin: 0; flex: 1 1 12rem; min-width: 0; white-space: nowrap; }
       header h1 b { color: var(--accent); }
       #status { color: var(--muted); font-size: .9rem; }
       #status.ok { color: var(--ok); }
@@ -117,7 +117,7 @@
   </head>
   <body>
     <header>
-      <h1><b>Akko</b> 5075 V5 TMR · Web Driver</h1>
+      <h1><b>Akko</b> 5075 V5 TMR</h1>
       <div class="chips" id="chips">
         <span id="model">не подключено</span>
         <span id="fw">—</span>
