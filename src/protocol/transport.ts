@@ -43,6 +43,25 @@ export class WebHidTransport implements FeatureTransport {
     return this.dev
   }
 
+  /** Subscribe to standard keyboard (usage page 0x07) input reports so the
+   *  UI can animate physical presses. Returns an unsubscribe function.
+   *  Reports from other collections are filtered out by reportId. */
+  onKeyboardReport(cb: (data: Uint8Array) => void): () => void {
+    const kbdIds = new Set(
+      this.dev.collections
+        .filter((c) => c.usagePage === 0x07)
+        .flatMap((c) => c.reportIds ?? []),
+    )
+    if (kbdIds.size === 0) return () => {}
+    const h = (e: Event) => {
+      const ev = e as Event & { reportId: number; data: DataView }
+      if (!kbdIds.has(ev.reportId)) return
+      cb(new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength))
+    }
+    this.dev.addEventListener('inputreport', h)
+    return () => this.dev.removeEventListener('inputreport', h)
+  }
+
   /** Ask the browser for the keyboard's vendor feature interface. */
   static async request(): Promise<WebHidTransport> {
     const nav = navigator as Navigator & { hid?: HID }

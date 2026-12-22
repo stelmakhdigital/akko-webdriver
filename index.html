@@ -123,9 +123,14 @@
       #editor .btns { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
       #editor .slider input, #light .slider input { height: 24px; }
       select { min-height: 32px; }
-      .chk input[type=checkbox] { width: 24px; height: 24px; flex: none; }
-      #system .chkrow { display: flex; flex-direction: column; gap: .4rem; margin-top: .6rem; }
-      #system .sleepbox { display: flex; flex-direction: column; gap: .5rem; margin-top: .9rem; border-top: 1px solid var(--line); padding-top: .7rem; }
+      .chk { display: flex; gap: .6rem; align-items: center; font-size: .9rem; color: var(--text); cursor: pointer; }
+      .chk input[type=checkbox] { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--accent); cursor: pointer; }
+      .grp-title { font-size: .78rem; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin: 0 0 .7rem; }
+      .col .grp-title:not(:first-child) { margin-top: 1.4rem; }
+      #system .chkrow { display: flex; flex-direction: column; gap: .55rem; margin-bottom: .7rem; }
+      #system .btns button { background: var(--panel-2); color: var(--text); border-color: var(--line); }
+      #system .btns button:hover { border-color: var(--accent); color: var(--accent); }
+      #system .hint[data-msg] { margin-top: 1rem; }
       #editor .colorrow { display: flex; gap: .6rem; align-items: center; margin-top: .9rem; }
       #editor .colorrow span { color: var(--muted); font-size: .85rem; flex: 1; }
       #editor .colorrow input[type=color] { width: 44px; height: 30px; background: none; border: 1px solid var(--line); border-radius: 8px; padding: 2px; }
@@ -184,7 +189,8 @@
       #firmware h2 { margin: 0 0 .4rem; font-size: 1.05rem; }
       #firmware .fld { display: grid; gap: .2rem; font-size: .85rem; color: var(--muted); margin-bottom: .5rem; }
       #firmware .warn { color: var(--err); font-size: .85rem; line-height: 1.45; }
-      #firmware .check { display: flex; gap: .5rem; align-items: center; font-size: .9rem; margin: .6rem 0; }
+      #firmware .check { display: flex; gap: .6rem; align-items: center; font-size: .9rem; margin: .6rem 0; }
+      #firmware .check input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
       #firmware .btns { display: flex; gap: .6rem; margin-top: .6rem; }
       #firmware progress { width: 100%; margin-top: .8rem; }
       #firmware .hint { color: var(--muted); font-size: .8rem; margin-top: .5rem; }

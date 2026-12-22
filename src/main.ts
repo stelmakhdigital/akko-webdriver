@@ -6,6 +6,7 @@ import '@fontsource/ibm-plex-mono/400.css'
 import '@fontsource/ibm-plex-mono/500.css'
 import '@fontsource/ibm-plex-mono/600.css'
 import { AkkoClient, MagnetParam, magnetStepMultiplier } from './protocol/client'
+import { parseHidKeyboardReport } from './protocol/input'
 import { MagnetismMockTransport } from './device/mock'
 import { LoggingTransport, WebHidTransport, hidFingerprint } from './protocol/transport'
 import { renderKeyboard } from './ui/keyboard'
@@ -367,9 +368,33 @@ async function connectReal(reconnectOnly: boolean): Promise<AkkoClient | null> {
     ? await WebHidTransport.reconnect()
     : ((await WebHidTransport.reconnect()) ?? (await WebHidTransport.request()))
   if (!raw) return null
+  subscribeKeyboardReports(raw)
   const t = new LoggingTransport(raw, logFrame)
   logFrame({ dir: 'tx', hex: 'ENV ' + hidFingerprint(raw.device) })
   return new AkkoClient(t)
+}
+
+/** Animate physical key presses from standard HID keyboard reports.
+ *  Degrades silently if the browser does not deliver 0x07 reports for
+ *  the granted device (pointer-press animation still works). */
+const slotByUsage = new Map(KEYMAP.filter((k) => k.usage !== null).map((k) => [k.usage!, k.slot]))
+const pressedUsages = new Set<number>()
+function subscribeKeyboardReports(raw: WebHidTransport) {
+  raw.onKeyboardReport((data) => {
+    const codes = parseHidKeyboardReport(data)
+    for (const u of pressedUsages)
+      if (!codes.includes(u)) {
+        pressedUsages.delete(u)
+        const slot = slotByUsage.get(u)
+        if (slot !== undefined) view.press(slot, false)
+      }
+    for (const u of codes)
+      if (!pressedUsages.has(u)) {
+        pressedUsages.add(u)
+        const slot = slotByUsage.get(u)
+        if (slot !== undefined) view.press(slot, true)
+      }
+  })
 }
 
 async function attach(kb: AkkoClient) {

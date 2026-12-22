@@ -17,19 +17,10 @@ const opts = (from: number, to: number, step = 1) => {
   return out
 }
 
-function sleepSelect(host: HTMLElement, key: string, label: string, lo: number, hi: number) {
-  const row = document.createElement('label')
-  row.className = 'fld'
-  row.innerHTML = `<span>${label}</span><select data-${key}></select>`
-  const sel = row.querySelector('select')!
-  for (const m of opts(lo, hi)) {
-    const o = document.createElement('option')
-    o.value = String(m * 60)
-    o.textContent = `${m} мин`
-    sel.append(o)
-  }
-  host.append(row)
-  return sel
+function sleepRow(key: string, label: string, lo: number, hi: number) {
+  let options = ''
+  for (let m = lo; m <= hi; m++) options += `<option value="${m * 60}">${m} мин</option>`
+  return `<label class="fld"><span>${label}</span><select data-${key}>${options}</select></label>`
 }
 
 /** System panel: polling rate, win-lock / RT stability / WASD swap (KBOPTION),
@@ -39,8 +30,10 @@ export function createSystemPanel(host: HTMLElement, h: SystemHooks) {
     <h2>Система</h2>
     <div class="cols">
       <div class="col">
-        <label class="fld"><span>Частота опроса</span><select data-rate></select></label>
+        <div class="grp-title">Частота опроса</div>
+        <label class="fld"><span>Частота</span><select data-rate></select></label>
         <div class="btns"><button data-rateapply>Применить частоту</button></div>
+        <div class="grp-title">Поведение</div>
         <div class="chkrow">
           <label class="chk"><input type="checkbox" data-winlock><span>Блокировка Win</span></label>
           <label class="chk"><input type="checkbox" data-wasd><span>WASD ↔ стрелки</span></label>
@@ -49,9 +42,14 @@ export function createSystemPanel(host: HTMLElement, h: SystemHooks) {
         <div class="btns"><button data-optapply>Применить опции</button></div>
       </div>
       <div class="col">
-        <div class="hint" data-msg></div>
+        <div class="grp-title">Сон</div>
+        ${sleepRow('sleep24', 'Сон · провод', 1, 60)}
+        ${sleepRow('sleepBt', 'Сон · BT', 1, 60)}
+        ${sleepRow('deepBt', 'Глубокий сон · BT', 10, 60)}
+        <div class="btns"><button data-sleepapply>Применить сон</button></div>
       </div>
     </div>
+    <div class="hint" data-msg></div>
   `
   const q = <T extends HTMLElement = HTMLElement>(s: string) => host.querySelector<T>(s)
   const rateSel = q<HTMLSelectElement>('[data-rate]')!
@@ -59,6 +57,9 @@ export function createSystemPanel(host: HTMLElement, h: SystemHooks) {
   const wasd = q<HTMLInputElement>('[data-wasd]')!
   const rtstab = q<HTMLSelectElement>('[data-rtstab]')!
   const msg = q('[data-msg]')!
+  const s24 = q<HTMLSelectElement>('[data-sleep24]')!
+  const sBt = q<HTMLSelectElement>('[data-sleepBt]')!
+  const sDeep = q<HTMLSelectElement>('[data-deepBt]')!
 
   for (const r of REPORT_RATES) {
     const o = document.createElement('option')
@@ -72,17 +73,6 @@ export function createSystemPanel(host: HTMLElement, h: SystemHooks) {
     o.textContent = ms === 0 ? 'выкл' : `${ms} мс`
     rtstab.append(o)
   }
-
-  const sleepBox = document.createElement('div')
-  sleepBox.className = 'sleepbox'
-  msg.parentElement!.insertBefore(sleepBox, msg)
-  const s24 = sleepSelect(sleepBox, 'sleep24', 'Сон · провод', 1, 60)
-  const sBt = sleepSelect(sleepBox, 'sleepBt', 'Сон · BT', 1, 60)
-  const sDeep = sleepSelect(sleepBox, 'deepBt', 'Глубокий сон · BT', 10, 60)
-  const sleepApply = document.createElement('div')
-  sleepApply.className = 'btns'
-  sleepApply.innerHTML = '<button data-sleepapply>Применить сон</button>'
-  sleepBox.append(sleepApply)
 
   const show = (o?: KbOption, s?: SleepTime, rate?: number) => {
     if (o) {
