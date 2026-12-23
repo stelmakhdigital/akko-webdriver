@@ -172,15 +172,16 @@ export function createMacroPanel(host: HTMLElement, h: MacroHooks) {
   kindSel.addEventListener('change', syncForm)
   syncForm()
 
-  const load = async () => {
+  const load = async (preserveMsg = false) => {
     if (!h.ready()) return
-    msg.textContent = 'Чтение…'
+    if (!preserveMsg) msg.textContent = 'Чтение…'
     try {
       const m = await h.load(Number(slotSel.value))
       steps = fromEvents(m.events)
       repeat.value = String(m.repeatCount)
       render()
-      msg.textContent = ''
+      // After save/clear the caller already showed a success message.
+      if (!preserveMsg) msg.textContent = ''
     } catch (e) {
       msg.textContent = `Ошибка: ${e instanceof Error ? e.message : e}`
     }
@@ -188,6 +189,10 @@ export function createMacroPanel(host: HTMLElement, h: MacroHooks) {
   slotSel.addEventListener('change', () => void load())
 
   q('[data-add]')!.addEventListener('click', () => {
+    if (!h.ready()) {
+      msg.textContent = 'Подключите клавиатуру'
+      return
+    }
     const delay = Math.max(0, Number(delayIn.value) || 0)
     if (kindSel.value === 'keyboard')
       steps.push({ kind: 'keyboard', value: Number(keySel.value), action: actSel.value as 'down' | 'up', delay, dx: 0, dy: 0 })
@@ -207,7 +212,7 @@ export function createMacroPanel(host: HTMLElement, h: MacroHooks) {
     try {
       await fn()
       msg.textContent = ok
-      await load()
+      await load(true)
     } catch (e) {
       msg.textContent = `Ошибка: ${e instanceof Error ? e.message : e}`
     }

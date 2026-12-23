@@ -96,7 +96,8 @@ export function createSystemPanel(host: HTMLElement, h: SystemHooks) {
     msg.textContent = 'Запись…'
     try {
       await fn()
-      msg.textContent = ok
+      // Rate sets its own message inside fn (ok is ''); don't erase it.
+      if (ok) msg.textContent = ok
     } catch (e) {
       msg.textContent = `Ошибка: ${e instanceof Error ? e.message : e}`
     }

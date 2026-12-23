@@ -36,6 +36,8 @@ export function renderKeyboard(
   const svg = document.createElementNS(SVG_NS, 'svg')
   svg.setAttribute('viewBox', `0 0 ${maxX} ${maxY}`)
   svg.setAttribute('class', 'kb')
+  svg.setAttribute('role', 'group')
+  svg.setAttribute('aria-label', 'Клавиатура — выберите клавишу')
 
   const defs = document.createElementNS(SVG_NS, 'defs')
   const grad = document.createElementNS(SVG_NS, 'linearGradient')
@@ -67,6 +69,10 @@ export function renderKeyboard(
   for (const k of drawn) {
     const g = document.createElementNS(SVG_NS, 'g')
     g.setAttribute('class', 'key')
+    g.setAttribute('role', 'button')
+    g.setAttribute('tabindex', '0')
+    g.setAttribute('aria-label', `Клавиша ${k.label}`)
+    g.setAttribute('aria-pressed', 'false')
     g.dataset.slot = String(k.slot)
 
     let shape: SVGRectElement | SVGCircleElement
@@ -152,6 +158,12 @@ export function renderKeyboard(
     g.addEventListener('pointerup', () => g.classList.remove('pressed'))
     g.addEventListener('pointerleave', () => g.classList.remove('pressed'))
     g.addEventListener('click', () => onPick(k))
+    g.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault()
+        onPick(k)
+      }
+    })
     svg.append(g)
     groups.set(k.slot, { g, fill: shape, dot })
   }
@@ -237,9 +249,17 @@ export function renderKeyboard(
       repaint()
     },
     select(slot) {
-      if (selected !== null) groups.get(selected)?.g.classList.remove('sel')
+      if (selected !== null) {
+        const prev = groups.get(selected)?.g
+        prev?.classList.remove('sel')
+        prev?.setAttribute('aria-pressed', 'false')
+      }
       selected = slot
-      if (slot !== null) groups.get(slot)?.g.classList.add('sel')
+      if (slot !== null) {
+        const cur = groups.get(slot)?.g
+        cur?.classList.add('sel')
+        cur?.setAttribute('aria-pressed', 'true')
+      }
     },
     setMarked(slots) {
       for (const [slot, el] of groups)

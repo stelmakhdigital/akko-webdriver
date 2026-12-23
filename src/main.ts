@@ -75,6 +75,7 @@ function picMap(pic: Uint8Array | undefined): Map<number, number> {
 }
 
 let state: DeviceState | null = null
+let keyboardReportUnsubscribe: (() => void) | null = null
 
 /** Right-rail inspector: selected key definition + live values. */
 function showInspector(key: KeyDef) {
@@ -93,11 +94,8 @@ function showInspector(key: KeyDef) {
 const view = renderKeyboard($('keyboard'), (key) => {
   if (!state) return
   showInspector(key)
-  if (socd.handleKeyPick(key)) {
-    view.select(key.slot)
-    return
-  }
   view.select(key.slot)
+  if (activeTab === 'socd' && socd.handleKeyPick(key)) return
   if (activeTab === 'keymap') {
     if (keymapPanel.isPickingSource()) {
       keymapPanel.sourcePicked(key)
@@ -106,9 +104,10 @@ const view = renderKeyboard($('keyboard'), (key) => {
     keymapPanel.select(key.slot)
     return
   }
-  editor.show(key, state.stepMult)
+  if (activeTab === 'editor') editor.show(key, state.stepMult)
 })
 const editor = createEditor($('editor'), {
+  ready: () => state !== null,
   getRaw: (slot, param) => state?.live[param]?.[slot] ?? DEFAULT_RAW.travel,
   rtSupported: () => state !== null,
   apply: (changes) => writeChanges(changes),
@@ -251,7 +250,7 @@ const firmware = createFirmwarePanel($('firmware'), {
 
 // Right-column tabs: exactly one panel visible (Performance-style), arrow keys
 // move between tabs, Enter/Space activate via the native button behaviour.
-let activeTab = 'travel'
+let activeTab = 'editor'
 const tabButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.tabs [role=tab]'))
 function activateTab(btn: HTMLButtonElement, focus = false) {
   activeTab = btn.dataset.tab!
@@ -346,7 +345,11 @@ async function connect({ reconnectOnly = false } = {}) {
   try {
     const kb = DEMO ? makeDemoClient() : await connectReal(reconnectOnly)
     if (!kb) {
-      setStatus('Не подключено')
+      setStatus(
+        reconnectOnly
+          ? 'Не подключено'
+          : 'Устройство не выбрано — проверьте кабель, режим W (провод) и нажмите «Подключить» ещё раз',
+      )
       return
     }
     await attach(kb)
@@ -368,7 +371,8 @@ async function connectReal(reconnectOnly: boolean): Promise<AkkoClient | null> {
     ? await WebHidTransport.reconnect()
     : ((await WebHidTransport.reconnect()) ?? (await WebHidTransport.request()))
   if (!raw) return null
-  subscribeKeyboardReports(raw)
+  keyboardReportUnsubscribe?.()
+  keyboardReportUnsubscribe = subscribeKeyboardReports(raw)
   const t = new LoggingTransport(raw, logFrame)
   logFrame({ dir: 'tx', hex: 'ENV ' + hidFingerprint(raw.device) })
   return new AkkoClient(t)
@@ -379,8 +383,8 @@ async function connectReal(reconnectOnly: boolean): Promise<AkkoClient | null> {
  *  the granted device (pointer-press animation still works). */
 const slotByUsage = new Map(KEYMAP.filter((k) => k.usage !== null).map((k) => [k.usage!, k.slot]))
 const pressedUsages = new Set<number>()
-function subscribeKeyboardReports(raw: WebHidTransport) {
-  raw.onKeyboardReport((data) => {
+function subscribeKeyboardReports(raw: WebHidTransport): () => void {
+  const unsubscribe = raw.onKeyboardReport((data) => {
     const codes = parseHidKeyboardReport(data)
     for (const u of pressedUsages)
       if (!codes.includes(u)) {
@@ -395,6 +399,7 @@ function subscribeKeyboardReports(raw: WebHidTransport) {
         if (slot !== undefined) view.press(slot, true)
       }
   })
+  return unsubscribe
 }
 
 async function attach(kb: AkkoClient) {

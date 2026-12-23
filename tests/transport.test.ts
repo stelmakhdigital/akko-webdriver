@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { BOOT_FILTERS, pickVendorCollection, WebHidTransport } from '../src/protocol/transport'
+import { AKKO_FILTERS, BOOT_FILTERS, pickVendorCollection, WebHidTransport } from '../src/protocol/transport'
 import type { FeatureTransport } from '../src/protocol/transport'
 
 /** Collection table exactly as parsed from the device report descriptors
@@ -103,6 +103,46 @@ describe('readFeature fallback chain', () => {
     const t = await WebHidTransport.fromDevice(dev)
     const r = await (t as unknown as { readFeature(): Promise<Uint8Array> }).readFeature()
     expect(r[0]).toBe(0x2a)
+  })
+})
+
+describe('WebHidTransport.request chooser behaviour', () => {
+  const vendorDev = (vendorId: number, productId: number) => ({
+    vendorId, productId, opened: false,
+    collections: [{ usagePage: 0xffff, usage: 2, reportIds: [],
+      reportInfos: [{ reportId: 0, type: 'feature' as const, reportSize: 64 }] }],
+    async open() {}, async close() {}, async sendFeatureReport() {},
+  } as unknown as HIDDevice)
+  const withHid = async (impl: (opts: unknown) => Promise<HIDDevice[]>, fn: () => Promise<void>) => {
+    const nav = globalThis.navigator as Navigator & { hid?: unknown }
+    const orig = nav.hid
+    ;(nav as { hid?: unknown }).hid = { requestDevice: impl }
+    try { await fn() } finally { (nav as { hid?: unknown }).hid = orig }
+  }
+
+  it('returns null (no throw) when the chooser is dismissed', async () => {
+    await withHid(async () => { throw new DOMException('cancelled', 'NotFoundError') }, async () => {
+      await expect(WebHidTransport.request()).resolves.toBeNull()
+    })
+  })
+
+  it('falls back to an unfiltered pick when the filtered chooser is empty', async () => {
+    const seen: unknown[] = []
+    await withHid(async (opts) => {
+      seen.push(opts)
+      return seen.length === 1 ? [] : [vendorDev(0x38ee, 0x0001)]
+    }, async () => {
+      const t = await WebHidTransport.request()
+      expect(t?.device.productId).toBe(0x0001)
+    })
+    expect(seen[0]).toEqual({ filters: AKKO_FILTERS })
+    expect(seen[1]).toEqual({ filters: [] })
+  })
+
+  it('returns null when both choosers are empty', async () => {
+    await withHid(async () => [], async () => {
+      await expect(WebHidTransport.request()).resolves.toBeNull()
+    })
   })
 })
 

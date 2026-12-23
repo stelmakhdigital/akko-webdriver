@@ -209,9 +209,13 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
   q('[data-write-media]')!.addEventListener('click', () => writeSelected({ type: 'consumer', usage: Number(mediaSel.value) }))
   q('[data-write-macro]')!.addEventListener('click', () => writeSelected({ type: 'macro', macroType: mtypeSel.value as 'repeat_times' | 'on_off' | 'touch_repeat', macroIndex: Number(macroSel.value) }))
   q('[data-write-disable]')!.addEventListener('click', () => writeSelected({ type: 'forbidden' }))
-  q('[data-restore]')!.addEventListener('click', () =>
-    void doWrite(selected ?? -1, [...FACTORY_MATRIX.subarray(selected! * 4, selected! * 4 + 4)] as [number, number, number, number], 'Заводское назначение восстановлено ✓'),
-  )
+  q('[data-restore]')!.addEventListener('click', () => {
+    if (selected === null) {
+      msg.textContent = 'Сначала выберите клавишу'
+      return
+    }
+    void doWrite(selected, [...FACTORY_MATRIX.subarray(selected * 4, selected * 4 + 4)] as [number, number, number, number], 'Заводское назначение восстановлено ✓')
+  })
 
   render()
   return {

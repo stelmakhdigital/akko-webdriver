@@ -4,6 +4,8 @@ import { KEYMAP, DEFAULT_RAW, RT_MAX_MM, RT_MIN_MM, TRAVEL_MAX_MM, TRAVEL_MIN_MM
 const ALL_DRAWN_SLOTS = KEYMAP.filter((k) => k.x !== null).map((k) => k.slot)
 
 export interface EditorHooks {
+  /** Device connected; when present, commits are refused while disconnected. */
+  ready?: () => boolean
   /** Current raw value of (slot, param) from the live device state. */
   getRaw: (slot: number, param: MagnetParam) => number
   /** Write raw values for `slot` (or every drawn slot when `all`), then refresh. */
@@ -27,6 +29,7 @@ interface Slider {
  *  Values are displayed in mm; raw = mm * stepMult (200 for fw >= 1280). */
 export function createEditor(host: HTMLElement, h: EditorHooks) {
   host.innerHTML = `
+    <h2>Ход клавиш</h2>
     <div class="ed-grid">
       <div class="switch-card" aria-hidden="true">
         <svg viewBox="0 0 190 270" class="switch-svg">
@@ -73,7 +76,7 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
           <input type="color" data-pic aria-label="Цвет подсветки клавиши">
           <button data-picapply>Записать</button>
         </div>
-        <div class="hint" data-msg></div>
+        <div class="hint" data-msg aria-live="polite"></div>
       </div>
     </div>
   `
@@ -190,15 +193,22 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
 
   async function commit(all: boolean) {
     if (!current) return
+    if (h.ready && !h.ready()) {
+      msg.textContent = 'Подключите клавиатуру'
+      return
+    }
     const changes: Array<{ slot: number; param: MagnetParam; raw: number }> = []
     const slots = all ? ALL_DRAWN_SLOTS : [current.slot]
     for (const slot of slots)
-      for (const s of sliders)
+      for (const s of sliders) {
+        // RT sliders are hidden when unsupported — never write them.
+        if (!h.rtSupported() && (s.param === MagnetParam.RtTrigger || s.param === MagnetParam.RtRelease)) continue
         changes.push({
           slot,
           param: s.param,
           raw: Math.round(Number(s.input.value) * stepMult),
         })
+      }
     msg.textContent = 'Запись…'
     try {
       await h.apply(changes)
@@ -219,11 +229,17 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
   /** Reset the selected key: sliders to factory defaults, then write. */
   async function resetKey() {
     if (!current) return
+    if (h.ready && !h.ready()) {
+      msg.textContent = 'Подключите клавиатуру'
+      return
+    }
     for (const s of typed) {
       const mm = (s.kind === 'travel' ? DEFAULT_RAW.travel : DEFAULT_RAW.rt) / stepMult
       s.input.value = String(mm)
+      s.input.style.setProperty('--fill', `${((mm - s.minMm) / (s.maxMm - s.minMm)) * 100}%`)
       s.out.textContent = `${mm.toFixed(2)} мм · raw ${s.kind === 'travel' ? DEFAULT_RAW.travel : DEFAULT_RAW.rt}`
     }
+    updateDiagram()
     msg.textContent = 'Сброс…'
     await commit(false)
   }
@@ -234,6 +250,10 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
 
   picApply.addEventListener('click', async () => {
     if (!current || !h.applyPicColor) return
+    if (h.ready && !h.ready()) {
+      msg.textContent = 'Подключите клавиатуру'
+      return
+    }
     msg.textContent = 'Запись цвета…'
     try {
       await h.applyPicColor(current.slot, parseInt(picInput.value.slice(1), 16))

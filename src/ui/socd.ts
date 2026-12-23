@@ -66,10 +66,10 @@ export function createSocdPanel(host: HTMLElement, h: SocdHooks): SocdPanel {
         try {
           await h.unbind(p.a, p.b)
           status.textContent = 'Пара убрана ✓'
+          h.onChanged()
         } catch (e) {
           status.textContent = `Ошибка: ${e instanceof Error ? e.message : e}`
         }
-        h.onChanged()
       })
       row.append(name, rm)
       list.append(row)
@@ -102,12 +102,14 @@ export function createSocdPanel(host: HTMLElement, h: SocdHooks): SocdPanel {
     void (async () => {
       try {
         await h.bind(a, b)
-        status.textContent = 'Пара записана ✓'
         setPicking(false)
+        status.textContent = 'Пара записана ✓'
+        h.onChanged()
       } catch (e) {
+        // Leave picking mode so the user is not stuck on a dead pair.
+        setPicking(false)
         status.textContent = `Ошибка: ${e instanceof Error ? e.message : e}`
       }
-      h.onChanged()
     })()
     return true
   }

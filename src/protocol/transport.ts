@@ -80,13 +80,31 @@ export class WebHidTransport implements FeatureTransport {
     return () => this.dev.removeEventListener('inputreport', h)
   }
 
-  /** Ask the browser for the keyboard's vendor feature interface. */
-  static async request(): Promise<WebHidTransport> {
+  /** Ask the browser for the keyboard's vendor feature interface.
+   *  Returns null when the user dismisses the chooser (empty result or
+   *  NotFoundError) — a cancelled pick is not an error. If the filtered
+   *  chooser comes back empty (device enumerates under an unexpected
+   *  VID:PID), retry unfiltered and keep the first device that actually
+   *  has a vendor feature collection. */
+  static async request(): Promise<WebHidTransport | null> {
     const nav = navigator as Navigator & { hid?: HID }
     if (!nav.hid) throw new Error('WebHID unsupported — use Chrome/Edge')
-    const devs = await nav.hid.requestDevice({ filters: AKKO_FILTERS })
-    if (!devs.length) throw new Error('no device selected')
-    return WebHidTransport.fromDevice(devs[0]!)
+    let devs: HIDDevice[] = []
+    try {
+      devs = await nav.hid.requestDevice({ filters: AKKO_FILTERS })
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'NotFoundError') return null
+      throw e
+    }
+    if (devs.length) return WebHidTransport.fromDevice(devs[0]!)
+    try {
+      devs = await nav.hid.requestDevice({ filters: [] })
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'NotFoundError') return null
+      throw e
+    }
+    if (!devs.length) return null
+    return WebHidTransport.fromDevice(devs.find((d) => pickVendorCollection(d)) ?? devs[0]!)
   }
 
   /** Ask the browser for the bootloader device (new enumeration after
