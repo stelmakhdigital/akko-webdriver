@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { pickVendorCollection, WebHidTransport } from '../src/protocol/transport'
+import { BOOT_FILTERS, pickVendorCollection, WebHidTransport } from '../src/protocol/transport'
 import type { FeatureTransport } from '../src/protocol/transport'
 
 /** Collection table exactly as parsed from the device report descriptors
@@ -103,6 +103,40 @@ describe('readFeature fallback chain', () => {
     const t = await WebHidTransport.fromDevice(dev)
     const r = await (t as unknown as { readFeature(): Promise<Uint8Array> }).readFeature()
     expect(r[0]).toBe(0x2a)
+  })
+})
+
+describe('bootloader device (0x3151, 0xFF01/usage 1)', () => {
+  it('falls back to the 0xFF01/usage-1 collection when no 0xFFFF iface', async () => {
+    const dev = {
+      vendorId: 0x3151, productId: 0x5024, opened: false,
+      collections: [{ usagePage: 0xff01, usage: 1, reportIds: [0],
+        reportInfos: [{ reportId: 0, type: 'feature' as const, reportSize: 64 }] }],
+      async open() {}, async close() {},
+      async sendFeatureReport() {},
+      async getFeatureReport() { return new DataView(new Uint8Array(64).fill(0x55).buffer) },
+    } as unknown as HIDDevice
+    expect(pickVendorCollection(dev)!.usagePage).toBe(0xff01)
+    const t = await WebHidTransport.fromDevice(dev)
+    expect((t as unknown as { readFeature(): Promise<Uint8Array> })).toBeTruthy()
+  })
+
+  it('requestBoot asks with the bootloader filter list', async () => {
+    const dev = {
+      vendorId: 0x3151, productId: 0x5024, opened: false,
+      collections: [{ usagePage: 0xff01, usage: 1 }],
+      async open() {}, async close() {}, async sendFeatureReport() {},
+    } as unknown as HIDDevice
+    const seen: unknown[] = []
+    const nav = globalThis.navigator as Navigator & { hid?: unknown }
+    const orig = nav.hid
+    ;(nav as { hid?: unknown }).hid = { async requestDevice(opts: unknown) { seen.push(opts); return [dev] } }
+    try {
+      await WebHidTransport.requestBoot()
+    } finally { (nav as { hid?: unknown }).hid = orig }
+    expect(seen[0]).toEqual({ filters: BOOT_FILTERS })
+    expect(BOOT_FILTERS.every((f) => f.vendorId === 0x3151)).toBe(true)
+    expect(BOOT_FILTERS.length).toBeGreaterThanOrEqual(10)
   })
 })
 

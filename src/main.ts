@@ -236,14 +236,9 @@ const firmware = createFirmwarePanel($('firmware'), {
   flash: async (file, _name, onProgress) => {
     if (!state) throw new Error('нет устройства')
     await state.client.enterBootMode()
-    // The device re-enumerates in boot mode; it stays granted, so reconnect
-    // without a picker, polling like the official findBootDevice (10 x 1 s).
-    let boot: WebHidTransport | null = null
-    for (let i = 0; i < 10 && !boot; i++) {
-      await new Promise((r) => setTimeout(r, 1000))
-      boot = await WebHidTransport.reconnect()
-    }
-    if (!boot) throw new Error('boot-устройство не найдено — переподключите клавиатуру')
+    // The device re-enumerates as a new VID:PID (bootloader list) — it is
+    // not among the granted devices, so ask the user to pick it.
+    const boot = await WebHidTransport.requestBoot()
     try {
       await new AkkoClient(boot).flashFirmwarePayload(file, onProgress)
     } finally {

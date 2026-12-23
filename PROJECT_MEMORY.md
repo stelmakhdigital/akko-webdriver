@@ -360,3 +360,16 @@
   (live-write-check --only lightpic): запись 7 кадров [0c,layer,255,page,
   size,sizeHi] +56B@8, read-back 6×64B; байты 378..383 не пишутся и
   сохраняются. TS setLightPicBytes verify на все 384 байта поэтому валиден.
+
+## Прошивка: boot-режим исследован (2026-12-23, не прошивалось)
+- Boot-flow в Akko Cloud (index.291e3a00.js, класс kd): boot_usb шлёт
+  [0x7F, 55 AA 55 AA, 0, 0, BIT7], ждёт re-enumeration; findBootDevice
+  матчит список `nd` (bootKeyboard): vendor 0x3151, usagePage 0xFF01,
+  usage 1, PID 0x4001/400D/4016/4019/401A/4036/403B/5001/5024/502A/
+  5047/5049/504D/5057 (+16410 на 0xFFFF). t.upgrade: header offset 20480.
+- Наш firmware.ts уже совпадает: boot frame, [BA C0] start, [BA C2]
+  verify с Checksum.None, r[4]===85. Добавлено: BOOT_FILTERS +
+  requestBoot() (boot-устройство не среди выданных), pickVendorCollection
+  fallback на 0xFF01/1; UI-флоу теперь просит выбрать boot-устройство.
+- Осталось живьём: вход в boot + перечисление (без файла прошивки —
+  безопасно, выход — перетык кабеля), затем flash только с бэкапом.

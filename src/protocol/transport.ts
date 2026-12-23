@@ -19,6 +19,15 @@ export const AKKO_FILTERS: HIDDeviceFilter[] = [
   { vendorId: 0x3151, productId: 0x5030 },
 ]
 
+/** Bootloader VID:PIDs (vendor 0x3151, usagePage 0xFF01/usage 1, from the
+ *  official driver's bootKeyboard list, index.291e3a00.js `HE`). The device
+ *  re-enumerates as one of these after the 0x7F magic; which PID depends
+ *  on the board, so all are offered. */
+export const BOOT_FILTERS: HIDDeviceFilter[] = [
+  0x4001, 0x400d, 0x4016, 0x4019, 0x401a, 0x4036, 0x403b, 0x5001,
+  0x5024, 0x502a, 0x504d, 0x5057, 0x5047, 0x5049,
+].map((productId) => ({ vendorId: 0x3151, productId }))
+
 /** The vendor feature collection: usagePage 0xFFFF (+ usage 0x02, 64B feature).
  *  Some Chromium builds don't expose `reportInfos` — fall back to the ID-less
  *  vendor collection (our feature iface has NO report ID; the other vendor
@@ -28,9 +37,18 @@ export function pickVendorCollection(
 ): HIDDeviceCollection | undefined {
   const infos = (c: HIDDeviceCollection) => c.reportInfos ?? []
   const vendor = dev.collections.filter((c) => c.usagePage === 0xffff)
-  return vendor.find((c) =>
-    infos(c).some((r) => r.type === 'feature' && r.reportSize >= 64),
-  ) ?? vendor.find((c) => c.usage === 0x02)
+  const normal =
+    vendor.find((c) =>
+      infos(c).some((r) => r.type === 'feature' && r.reportSize >= 64),
+    ) ?? vendor.find((c) => c.usage === 0x02)
+  if (normal) return normal
+  // Bootloader: single 0xFF01/usage-1 collection (no 0xFFFF vendor iface).
+  const boot = dev.collections.filter(
+    (c) => c.usagePage === 0xff01 && c.usage === 1,
+  )
+  return boot.find((c) =>
+    infos(c).some((r) => r.reportSize >= 64),
+  ) ?? boot[0]
 }
 
 export class WebHidTransport implements FeatureTransport {
@@ -68,6 +86,16 @@ export class WebHidTransport implements FeatureTransport {
     if (!nav.hid) throw new Error('WebHID unsupported — use Chrome/Edge')
     const devs = await nav.hid.requestDevice({ filters: AKKO_FILTERS })
     if (!devs.length) throw new Error('no device selected')
+    return WebHidTransport.fromDevice(devs[0]!)
+  }
+
+  /** Ask the browser for the bootloader device (new enumeration after
+   *  the 0x7F magic — it is not among the already-granted devices). */
+  static async requestBoot(): Promise<WebHidTransport> {
+    const nav = navigator as Navigator & { hid?: HID }
+    if (!nav.hid) throw new Error('WebHID unsupported — use Chrome/Edge')
+    const devs = await nav.hid.requestDevice({ filters: BOOT_FILTERS })
+    if (!devs.length) throw new Error('no boot device selected')
     return WebHidTransport.fromDevice(devs[0]!)
   }
 
