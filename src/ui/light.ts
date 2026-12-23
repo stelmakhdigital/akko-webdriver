@@ -27,6 +27,8 @@ export function createLightPanel(host: HTMLElement, h: LightHooks) {
           <label class="fld" data-rgbrow><span>Цвет</span><input type="color" data-rgb value="#00ff00"></label>
           <label class="chk" data-dazzlerow><input type="checkbox" data-dazzle><span>Радужный</span></label>
         </div>
+        <div class="swatches" data-swatches aria-label="Готовые цвета"></div>
+        <div class="preview" data-preview aria-hidden="true"></div>
       </div>
       <div class="col">
         <div class="slider"><span>Скорость</span><output data-out-speed></output>
@@ -51,6 +53,22 @@ export function createLightPanel(host: HTMLElement, h: LightHooks) {
   const outSpeed = q('[data-out-speed]')!
   const outBright = q('[data-out-bright]')!
   const msg = q('[data-msg]')!
+  const preview = q('[data-preview]')!
+  const swatchBox = q('[data-swatches]')!
+  const syncPreview = () => {
+    preview.style.background = dazzle.checked ? 'linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)' : rgb.value
+    swatchBox.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.hex === rgb.value)))
+  }
+  for (const hex of ['#00ff00', '#ff0000', '#0000ff', '#ffb000', '#ff00ff', '#00d4ff', '#ffffff', '#ff5500']) {
+    const b = document.createElement('button')
+    b.style.background = hex
+    b.dataset.hex = hex
+    b.setAttribute('aria-label', `Цвет ${hex}`)
+    b.addEventListener('click', () => { rgb.value = hex; syncPreview() })
+    swatchBox.append(b)
+  }
+  rgb.addEventListener('input', syncPreview)
+  dazzle.addEventListener('change', syncPreview)
 
   for (const m of LIGHT_LAYOUT) {
     const o = document.createElement('option')
@@ -97,6 +115,9 @@ export function createLightPanel(host: HTMLElement, h: LightHooks) {
     outBright.textContent = bright.value
     speed.style.setProperty('--fill', `${(sp / 4) * 100}%`)
     bright.style.setProperty('--fill', `${(Number(bright.value) / 4) * 100}%`)
+    swatchBox.hidden = !meta.rgb
+    preview.hidden = !meta.rgb
+    syncPreview()
   }
   const read = (): LightSetting => {
     const meta = metaOf(typeSel.value)

@@ -42,7 +42,8 @@ export function createSocdPanel(host: HTMLElement, h: SocdHooks): SocdPanel {
   const status = q('[data-status]')
   const list = q('[data-pairs]')
 
-  let picking: number[] = []
+  /** null = not picking; [] = waiting for the first key; [a] = waiting for the second. */
+  let picking: number[] | null = null
 
   function renderList() {
     const pairs = h.pairs()
@@ -76,7 +77,7 @@ export function createSocdPanel(host: HTMLElement, h: SocdHooks): SocdPanel {
   }
 
   function setPicking(on: boolean) {
-    picking = []
+    picking = on ? [] : null
     add.hidden = on
     cancel.hidden = !on
     status.textContent = on ? 'Кликни первую клавишу' : ''
@@ -86,7 +87,7 @@ export function createSocdPanel(host: HTMLElement, h: SocdHooks): SocdPanel {
   cancel.addEventListener('click', () => setPicking(false))
 
   function handleKeyPick(key: KeyDef): boolean {
-    if (picking.length === 0) return false
+    if (picking === null) return false
     if (picking.length === 1 && key.slot === picking[0]) {
       status.textContent = 'Нужны две разные клавиши'
       return true

@@ -65,9 +65,16 @@ describe('keymap client over the mock', () => {
     const t = new MagnetismMockTransport(128)
     // Real GET 0x8a replies are raw page data with no header/echo, so a
     // page of zeros is data, not a missing reply.
+    let zeroPage = false
     const wrapped = {
-      sendFeature: (d: Uint8Array) => t.sendFeature(d),
-      readFeature: async () => (t.sent.at(-1)![3] === 0 ? new Uint8Array(64) : t.readFeature()),
+      sendFeature: (d: Uint8Array) => {
+        if (d[3] === 0) { zeroPage = true; return Promise.resolve() } // page 0 answers zeros
+        return t.sendFeature(d)
+      },
+      readFeature: async () => {
+        if (zeroPage) { zeroPage = false; return new Uint8Array(64) }
+        return t.readFeature()
+      },
     }
     const c = new AkkoClient(wrapped as never)
     const m = await c.getKeyMatrix(0)

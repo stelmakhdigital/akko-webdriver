@@ -55,6 +55,8 @@ export class MagnetismMockTransport implements FeatureTransport {
   private macroPages = new Map<number, Uint8Array[]>()
   /** layer matrices, seeded from the factory matrix */
   private keyMatrices = new Map<number, Uint8Array>()
+  /** responses queued at send time, so concurrent reads get their own reply */
+  private queue: Uint8Array[] = []
 
   /** KEYMODE (7) and SNAP (9) are 1 byte per slot; other params are u16. */
   private width(param: number): number {
@@ -124,7 +126,10 @@ export class MagnetismMockTransport implements FeatureTransport {
       m.set(data.subarray(8, 12), data[2]! * 4)
       return
     }
-    if (data[0] !== 0x65) return
+    if (data[0] !== 0x65) {
+      this.queueReply(data)
+      return
+    }
     const param = data[1]!
     const mode = data[2]!
     const store = this.bytes(param)
@@ -138,6 +143,7 @@ export class MagnetismMockTransport implements FeatureTransport {
       const off = slot * this.width(param)
       store.set(data.subarray(8, 8 + this.width(param)), off)
     }
+    this.queueReply(data)
   }
 
   private keyMatrix(layer: number): Uint8Array {
@@ -150,7 +156,19 @@ export class MagnetismMockTransport implements FeatureTransport {
   }
 
   async readFeature(): Promise<Uint8Array> {
-    const req = this.sent.at(-1)!
+    return this.queue.shift() ?? new Uint8Array(64)
+  }
+
+  /** Build the reply for a read command at send time and queue it, so a
+   *  second command sent before the first is read still gets its own reply
+   *  (mirrors the device, which answers requests in order). */
+  private queueReply(data: Uint8Array): void {
+    const GETS = [0xe5, 0x8f, 0x84, 0x87, 0x89, 0x91, 0x8a, 0x8b, 0x83, 0x8c]
+    if (!GETS.includes(data[0]!)) return
+    this.queue.push(this.computeResponse(data))
+  }
+
+  private computeResponse(req: Uint8Array): Uint8Array {
     const out = new Uint8Array(64)
     if (req[0] === 0xe5) {
       const param = req[1]!

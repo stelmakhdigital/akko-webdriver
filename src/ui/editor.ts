@@ -159,7 +159,12 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
     const relEl = host.querySelector<SVGTextElement>('.lab-rel')
     if (relEl) relEl.style.display = Math.abs(act - rel) < 0.001 ? 'none' : ''
     lab('.lab-rel', rel, `${rel.toFixed(2)}`)
-    lab('.lab-rt', rtu, `RT ${rtu.toFixed(2)}`)
+    // RT label sits below its line when it would collide with the Press line
+    const rtEl = host.querySelector<SVGTextElement>('.lab-rt')
+    if (rtEl) {
+      rtEl.setAttribute('y', String(y(rtu) + (Math.abs(y(rtu) - y(act)) < 14 ? 16 : 4)))
+      rtEl.textContent = `RT ${rtu.toFixed(2)}`
+    }
   }
 
   function show(key: KeyDef, stepMultiplier: number) {

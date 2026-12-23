@@ -133,7 +133,7 @@ const cmBtn = $('colormode')
 cmBtn.addEventListener('click', () => {
   picMode = !picMode
   view.setColorMode(picMode ? 'picture' : 'travel')
-  cmBtn.textContent = picMode ? 'КАРТИНКА' : 'ХОД'
+  cmBtn.textContent = picMode ? 'Картинка' : 'Ход'
   cmBtn.setAttribute('aria-pressed', String(picMode))
 })
 
@@ -197,7 +197,7 @@ const system = createSystemPanel($('system'), {
     if (!state) throw new Error('нет устройства')
     const ok = await state.client.setReportRate(hz)
     state.rate = ok ? hz : undefined
-    $('rate').textContent = ok ? `⚡ ${hz >= 1000 ? hz / 1000 + 'k' : hz} Гц` : '—'
+    $('rate').textContent = ok ? `${hz >= 1000 ? hz / 1000 + 'k' : hz} Гц` : '—'
     return ok
   },
 })
@@ -326,8 +326,13 @@ function makeDemoClient(): AkkoClient {
   }
   t.setInitial(MagnetParam.Trigger, varied(180, 480))
   t.setInitial(MagnetParam.Release, varied(180, 480))
-  t.setInitial(MagnetParam.RtTrigger, varied(10, 40))
-  t.setInitial(MagnetParam.RtRelease, varied(10, 40))
+  const rtDemo = (custom: number[]) => {
+    const a = new Uint16Array(128).fill(DEFAULT_RAW.rt)
+    for (const s of custom) a[s] = 8 + (s % 5) * 4 // 0.04..0.16 мм, не заводские 0.10
+    return a
+  }
+  t.setInitial(MagnetParam.RtTrigger, rtDemo([8, 41, 65, 80, 89]))
+  t.setInitial(MagnetParam.RtRelease, rtDemo([8, 41, 65, 80, 89]))
   t.setInitial(MagnetParam.Deadzone, varied(10, 20))
   const snap = new Uint16Array(128).fill(0xffff)
   t.setInitial(MagnetParam.Snap, snap)
@@ -400,8 +405,7 @@ async function attach(kb: AkkoClient) {
     $('fw').textContent = `v${i.fwVersion} · шаг ${1 / step} мм`
     $('profile').textContent = String(await kb.getActiveProfile())
     const rate = await kb.getReportRate().catch(() => 0)
-    $('rate').textContent = rate ? `⚡ ${rate >= 1000 ? rate / 1000 + 'k' : rate} Гц` : '—'
-    $('info').hidden = false
+    $('rate').textContent = rate ? `${rate >= 1000 ? rate / 1000 + 'k' : rate} Гц` : '—'
     $('diag').hidden = false
 
     setStatus('Чтение магнитных параметров…')
