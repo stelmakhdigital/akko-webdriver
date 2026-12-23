@@ -45,7 +45,7 @@ describe('keymap client over the mock', () => {
     expect(m.length).toBe(512)
     expect(m.subarray(0, 4)).toEqual(new Uint8Array([0, 0, 41, 0])) // Escape factory
     await c.setKeyMatrixQuad(0, 8, [0, 0, 30, 0], { settleMs: 1 })
-    const set = t.sent.filter((f) => f[0] === 0x09).at(-1)!
+    const set = t.sent.filter((f) => f[0] === 0x0a).at(-1)!
     expect(set[1]).toBe(0)
     expect(set[2]).toBe(8)
     expect(set[5]).toBe(1)
@@ -61,15 +61,13 @@ describe('keymap client over the mock', () => {
     expect(decodeKeymap(await c.getKeyMatrix(2))).toEqual([{ slot: 8, binding: { type: 'forbidden' } }])
   })
 
-  it('getKeyMatrix ignores a page that only echoes the request', async () => {
+  it('getKeyMatrix copies raw pages verbatim (all-zero page stays zero)', async () => {
     const t = new MagnetismMockTransport(128)
-    t.sendFeature(new Uint8Array([0x89, 0, 255, 0, 0]))
-    const echo = new Uint8Array(64)
-    echo.set([0x89, 0, 255, 0, 0], 0)
-    // simulate via a transport whose readFeature returns the echo for page 0
+    // Real GET 0x8a replies are raw page data with no header/echo, so a
+    // page of zeros is data, not a missing reply.
     const wrapped = {
       sendFeature: (d: Uint8Array) => t.sendFeature(d),
-      readFeature: async () => (t.sent.at(-1)![3] === 0 ? echo : t.readFeature()),
+      readFeature: async () => (t.sent.at(-1)![3] === 0 ? new Uint8Array(64) : t.readFeature()),
     }
     const c = new AkkoClient(wrapped as never)
     const m = await c.getKeyMatrix(0)

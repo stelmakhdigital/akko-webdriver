@@ -12,8 +12,8 @@ class SysMock implements FeatureTransport {
   async close() {}
   async sendFeature(d: Uint8Array): Promise<void> {
     this.sent.push(new Uint8Array(d))
-    if (d[0] === 0x06) this.opt = [d[1]!, d[2]!, d[3]!, d[4]!, d[5]!]
-    if (d[0] === 0x12)
+    if (d[0] === 0x09) this.opt = [d[1]!, d[2]!, d[3]!, d[4]!, d[5]!]
+    if (d[0] === 0x11)
       this.sleep = [
         d[8]! | (d[9]! << 8),
         d[10]! | (d[11]! << 8),
@@ -25,12 +25,12 @@ class SysMock implements FeatureTransport {
   async readFeature(): Promise<Uint8Array> {
     const req = this.sent.at(-1)!
     const out = new Uint8Array(64)
-    if (req[0] === 0x86) {
-      out[0] = 0x86
+    if (req[0] === 0x89) {
+      out[0] = 0x89
       out.set(this.opt, 1)
     }
-    if (req[0] === 0x92) {
-      out[0] = 0x92
+    if (req[0] === 0x91) {
+      out[0] = 0x91
       for (const [i, v] of this.sleep.entries()) {
         out[8 + i * 2] = v & 0xff
         out[9 + i * 2] = v >> 8
@@ -67,7 +67,7 @@ describe('system settings (KBOPTION / sleep / report rate)', () => {
     const { t, c } = setup()
     const o: KbOption = { system: 'win', fnIndex: 0, winLock: true, rtStabMs: 50, wasdSwap: false }
     await c.setKbOption(o, { settleMs: 1 })
-    const f = t.sent.find((x) => x[0] === 0x06)!
+    const f = t.sent.find((x) => x[0] === 0x09)!
     expect([f[2], f[3], f[4], f[5]]).toEqual([0, 1, 2, 0]) // rtstab 50ms -> raw 2
     expect(await c.getKbOption()).toEqual(o)
   })

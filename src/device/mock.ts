@@ -48,7 +48,7 @@ export class MagnetismMockTransport implements FeatureTransport {
   /** demo/system stores: LEDPARAM frame (bytes 1..7), KBOPTION bytes 1..5,
    *  sleep u16s at 8..15, report-rate enum */
   private led = new Uint8Array([0x87, 1, 2, 4, 1, 0x04, 0xff, 0x00])
-  private kbOpt = new Uint8Array([0x86, 0, 0, 0, 0, 0])
+  private kbOpt = new Uint8Array([0x89, 0, 0, 0, 0, 0])
   private sleep = [120, 120, 780, 780]
   private rateEnum = 0
   /** macro pages: slot -> 5 chunks of 56 B (GET reads them back at offset 0) */
@@ -56,9 +56,9 @@ export class MagnetismMockTransport implements FeatureTransport {
   /** layer matrices, seeded from the factory matrix */
   private keyMatrices = new Map<number, Uint8Array>()
 
-  /** KEYMODE is 1 byte per slot; every travel/snap/flag param is u16. */
+  /** KEYMODE (7) and SNAP (9) are 1 byte per slot; other params are u16. */
   private width(param: number): number {
-    return param === 7 ? 1 : 2
+    return param === 7 || param === 9 ? 1 : 2
   }
 
   constructor(private slots = 128) {}
@@ -99,11 +99,11 @@ export class MagnetismMockTransport implements FeatureTransport {
       this.led[0] = 0x87
       return
     }
-    if (data[0] === 0x06) {
+    if (data[0] === 0x09) {
       this.kbOpt.set(data.subarray(1, 6), 1)
       return
     }
-    if (data[0] === 0x12) {
+    if (data[0] === 0x11) {
       for (let i = 0; i < 4; i++) this.sleep[i] = data[8 + i * 2]! | (data[9 + i * 2]! << 8)
       return
     }
@@ -118,8 +118,8 @@ export class MagnetismMockTransport implements FeatureTransport {
       this.pic.set(data.subarray(8, 64).subarray(0, Math.min(size, this.pic.length - page * 56)), page * 56)
       return
     }
-    if (data[0] === 0x09) {
-      // keymatrix quad: [09, layer, slot, 0, 0, last, seq, 0, q0..q3]
+    if (data[0] === 0x0a) {
+      // keymatrix quad: [0a, layer, slot, 0, 0, last, seq, 0, q0..q3]
       const m = this.keyMatrix(data[1]!)
       m.set(data.subarray(8, 12), data[2]! * 4)
       return
@@ -133,10 +133,10 @@ export class MagnetismMockTransport implements FeatureTransport {
       const page = data[3]!
       store.set(data.subarray(8, 64).subarray(0, Math.min(56, store.length - page * 56)), page * 56)
     } else {
-      // single-slot write: slot index in byte 3, value bytes from byte 5
+      // single-slot write: slot index in byte 3, value bytes from byte 8
       const slot = data[3]!
       const off = slot * this.width(param)
-      store.set(data.subarray(5, 5 + this.width(param)), off)
+      store.set(data.subarray(8, 8 + this.width(param)), off)
     }
   }
 
@@ -163,21 +163,21 @@ export class MagnetismMockTransport implements FeatureTransport {
       out[7] = 1298 & 0xff
       out[8] = 1298 >> 8
     }
-    if (req[0] === 0x85) {
-      out[0] = 0x82
+    if (req[0] === 0x84) {
+      out[0] = 0x84
       out[1] = 0
     }
     if (req[0] === 0x87) out.set(this.led, 0)
-    if (req[0] === 0x86) out.set(this.kbOpt, 0)
-    if (req[0] === 0x92) {
-      out[0] = 0x92
+    if (req[0] === 0x89) out.set(this.kbOpt, 0)
+    if (req[0] === 0x91) {
+      out[0] = 0x91
       for (const [i, v] of this.sleep.entries()) {
         out[8 + i * 2] = v & 0xff
         out[9 + i * 2] = v >> 8
       }
     }
-    if (req[0] === 0x89) {
-      // keymatrix page: request [89, 0, 255, page, layer]
+    if (req[0] === 0x8a) {
+      // keymatrix page: request [8a, 0, 255, page, layer] -> raw page data
       out.set(this.keyMatrix(req[4]!).subarray(req[3]! * 64, req[3]! * 64 + 64))
     }
     if (req[0] === 0x8b) {

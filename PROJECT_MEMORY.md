@@ -279,7 +279,7 @@
 - [x] Этап 2.4-2.6: подсветка + per-key RGB + СЕМЕЙНЫЙ FIX (J8→i→t: MAXSPEED=3,
       DAZZLE=7/NORMAL=8, LightList 26, LIGHT_LAYOUT(ge), picture [8c/0c,layer,255,page])
 - [x] Этап 2.7: система (KBOPTION/sleep/report; GET_BATTERY был ошибкой→GET_REPORT)
-- [ ] Живые прогоны 2.3/2.4/2.7 в Chromium (snap-пара, эффект «Своя картинка», сон/частота)
+- [x] Живые прогоны 2.3/2.4/2.7 нативно (hidraw, live-write-check.py 7/7); в Chromium осталось: HID-анимация, per-key RGB
 - [ ] Keymap/layers (0x89 эхо — тупик), macros 0x0B/0x8B, knob — в roadmap.md
 - [x] Коммиты 2.2..2.7 — baseline 2d589b1 (один коммит, 53 теста)
 - [x] Демо-режим ?demo=1 на MagnetismMockTransport (инфо/LED/KBOPTION/sleep/report)
@@ -332,3 +332,27 @@
       клавиатура-испытуемый, модули 01–07, состояния; run-13 чистый,
       CI 51139451810 зелёный
 
+
+## Этап 2.8: живые write round-trip + СЕМЕЙСТВО t (2026-12-23, важно!)
+- ОШИБКА ФАМИЛИИ: J8 → i (ca6eb213) → t (295b1b1f), константы FEA_CMD_*
+  НЕ переопределены ни в i, ни в J8 — раньше в commands.ts смешаны cf34-
+  значения (KBOPTION 6/134, sleep 18/146, keymatrix 9/137, profile 5/133,
+  debounce 145). Правильные (t, проверены живьём): KBOPTION 9/137,
+  sleep 17/145, keymatrix 10/138, profile 4/132, debounce 6/134,
+  report 3/131 (был верен). GET_KEYMATRIX 0x8a отдаёт СЫРЫЙ пейдж без
+  эха (первый байт = данные, часто 0) → acceptZero обязателен.
+- SIMPLE-запись 0x65: заголовок 8 байт, значение с офсета **8** (было 5 —
+  устройство читало нули и затирало слот). Байт 3 = индекс слота.
+- SNAP (param 9): 1 байт/слот, 2 GET-страницы, 0xFF = unpaired; пишется
+  только первый байт payload (simple и chunk). getSnapMap → Uint8Array.
+  KEYMODE (7): тоже 1 байт/слот; chunk-запись — 56 байт = 56 слотов.
+- Пустой слот макроса = страницы 0xFF (не нули): getMacro останавливается
+  и на 0xFF. Фабричные макросы в слотах 0/1 (repeat 5, A/B/C/Enter).
+  clearMacro (ноль-чанк) работает.
+- scripts/live-write-check.py: нативный hidraw round-trip (snapshot →
+  write → read-back → restore → verify; hidraw требует двойного чтения —
+  первый ответ может быть предыдущим отчётом). 7/7 PASS живьём: kb,
+  sleep, light, keymap (Q→A), macro, snap, report 8000→4000. Устройство
+  после прогона сверено с исходным состоянием. 81/81 тестов.
+- Ещё не проверено живьём: per-key RGB (user picture), HID-анимация
+  нажатий (нужен браузер), прошивка.

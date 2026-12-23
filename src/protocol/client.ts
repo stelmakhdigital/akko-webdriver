@@ -166,7 +166,7 @@ export class AkkoClient {
     }
   }
 
-  /** Keyboard options (0x86): system layer, Fn row, win-lock, RT stability, WASD swap. */
+  /** Keyboard options (0x89): system layer, Fn row, win-lock, RT stability, WASD swap. */
   async getKbOption(): Promise<KbOption> {
     const r = await this.command(CMD.GET_KBOPTION)
     return {
@@ -178,7 +178,7 @@ export class AkkoClient {
     }
   }
 
-  /** Write KBOPTION (0x06 [0,0,fn,lock,rtstab/25,wasd]) then read-back verify. */
+  /** Write KBOPTION (0x09 [0,0,fn,lock,rtstab/25,wasd]) then read-back verify. */
   async setKbOption(
     o: KbOption,
     { settleMs = 120 }: { settleMs?: number } = {},
@@ -204,14 +204,14 @@ export class AkkoClient {
       throw new Error(`kboption verify failed: ${JSON.stringify(back)}`)
   }
 
-  /** Sleep timers, seconds (0x92: u16le at bytes 8/10/12/14). */
+  /** Sleep timers, seconds (0x91: u16le at bytes 8/10/12/14). */
   async getSleepTime(): Promise<SleepTime> {
     const r = await this.command(CMD.GET_SLEEPTIME)
     const u16 = (i: number) => r[i]! | (r[i + 1]! << 8)
     return { timeBt: u16(8), time24: u16(10), deepBt: u16(12), deep24: u16(14) }
   }
 
-  /** Write sleep timers (0x12, same offsets) then read-back verify. */
+  /** Write sleep timers (0x11, same offsets) then read-back verify. */
   async setSleepTime(
     s: SleepTime,
     { settleMs = 120 }: { settleMs?: number } = {},
@@ -234,21 +234,20 @@ export class AkkoClient {
       throw new Error(`sleep verify failed: ${JSON.stringify(back)}`)
   }
 
-  /** Read a whole 512-byte layer matrix: [89, hitboxMode=0, 255, page, layer]
-   *  x8 pages. A page that only echoes the request header is treated as zeros
-   *  (device did not answer with data). */
+  /** Read a whole 512-byte layer matrix: [8a, profile=0, 255, page, layer]
+   *  x8 pages. The reply is raw page data with no header/echo (first byte
+   *  is matrix data, often 0), so acceptZero is required. */
   async getKeyMatrix(layer: number): Promise<Uint8Array> {
     const out = new Uint8Array(512)
     for (let page = 0; page < 8; page++) {
       const req = new Uint8Array([0, 255, page, layer])
       const r = await this.command(CMD.GET_KEYMATRIX, req, Checksum.BIT7, { acceptZero: true })
-      const echo = r[0] === CMD.GET_KEYMATRIX && r[1] === 0 && r[2] === 255 && r[3] === page && r[4] === layer
-      if (!echo) out.set(r.subarray(0, 64), page * 64)
+      out.set(r.subarray(0, 64), page * 64)
     }
     return out
   }
 
-  /** Write one slot quad: [09, layer, slot, 0, 0, last=1, seq=0, 0, q0..q3],
+  /** Write one slot quad: [0a, layer, slot, 0, 0, last=1, seq=0, 0, q0..q3],
    *  then read the layer back and verify the quad. */
   async setKeyMatrixQuad(layer: number, slot: number, quad: readonly [number, number, number, number], opts: { settleMs?: number } = {}): Promise<void> {
     if (slot < 0 || slot > 127) throw new Error(`slot ${slot} out of range 0..127`)
@@ -304,13 +303,13 @@ export class AkkoClient {
     return r
   }
 
-  /** Read a macro slot: 4 pages [8b, slot, page], stop at an all-zero page
-   *  (empty slot / end of data), then decode. */
+  /** Read a macro slot: 4 pages [8b, slot, page], stop at an all-zero or
+   *  all-0xFF page (empty slot on real hardware is 0xFF-filled), then decode. */
   async getMacro(slot: number): Promise<Macro> {
     const pages: Uint8Array[] = []
     for (let p = 0; p < 4; p++) {
       const r = await this.command(CMD.GET_MACRO, new Uint8Array([slot, p]), Checksum.BIT7, { acceptZero: true })
-      if (r.every((b) => b === 0)) break
+      if (r.every((b) => b === 0) || r.every((b) => b === 0xff)) break
       pages.push(r)
     }
     const flat = new Uint8Array(pages.reduce((a, p) => a + p.length, 0))
@@ -408,9 +407,16 @@ export class AkkoClient {
     f[2] = 1
     f[3] = startSlot / AkkoClient.SLOTS_PER_WRITE_PAGE
     f[4] = 1 // single-report batch: always last
-    for (let i = 0; i < values.length; i++) {
-      f[8 + i * 2] = values[i]! & 0xff
-      f[8 + i * 2 + 1] = values[i]! >> 8
+    // KEYMODE (7) is stored 1 byte/slot; every other param is u16le.
+    // Chunk addressing is byte-based (page*56), so a KEYMODE chunk holds
+    // 56 slots, not 28 — callers must keep startSlot on the byte boundary.
+    if (param === MagnetParam.KeyMode) {
+      for (let i = 0; i < values.length; i++) f[8 + i] = values[i]! & 0xff
+    } else {
+      for (let i = 0; i < values.length; i++) {
+        f[8 + i * 2] = values[i]! & 0xff
+        f[8 + i * 2 + 1] = values[i]! >> 8
+      }
     }
     applyChecksum(f, Checksum.BIT7)
     await this.t.sendFeature(f)
@@ -456,7 +462,9 @@ export class AkkoClient {
     return out
   }
 
-  /** Per-slot SIMPLE write: [65, param, 0, slot, last, ...value-bytes].
+  /** Per-slot SIMPLE write: 8-byte header [65, param, 0, slot, last, 0, 0,
+   *  checksum] + value bytes at offset 8 (verified live 2026-12-23: value
+   *  at offset 5 was read as zeros and wiped the slot).
    *
    *  s[2]=0 selects slot mode (s[2]=1 is the full-array page mode above);
    *  value width follows the device: travel params = u16le, KEYMODE = 1 B,
@@ -474,7 +482,7 @@ export class AkkoClient {
     f[2] = 0
     f[3] = slot
     f[4] = last ? 1 : 0
-    f.set(valueBytes, 5)
+    f.set(valueBytes, 8)
     applyChecksum(f, Checksum.BIT7)
     await this.t.sendFeature(f)
     if (last) await new Promise((s) => setTimeout(s, settleMs))
@@ -485,9 +493,11 @@ export class AkkoClient {
     return this.getMagnetismBytes(MagnetParam.KeyMode, 2)
   }
 
-  /** SNAP partner array: u16 slot index, 0xffff = unpaired (live default). */
-  async getSnapMap(): Promise<Uint16Array> {
-    return this.getMagnetismArray(MagnetParam.Snap, 4)
+  /** SNAP partner array: 1 byte/slot (live-verified 2026-12-23: param 9
+   *  storage is byte-addressed; 0xFF = unpaired, the device default).
+   *  Two GET pages cover all 128 slots. */
+  async getSnapMap(): Promise<Uint8Array> {
+    return this.getMagnetismBytes(MagnetParam.Snap, 2)
   }
 
   /** Active snap pairs (both keymodes == snap, partners cross-referenced). */

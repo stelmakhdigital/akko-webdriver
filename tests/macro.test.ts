@@ -111,4 +111,14 @@ describe('macro client over the mock', () => {
     expect(last.slice(8, 64).every((b) => b === 0)).toBe(true)
     expect((await c.getMacro(9)).events).toEqual([])
   })
+
+  it('0xFF-filled pages (real empty slots) read as an empty macro', async () => {
+    const ff = new Uint8Array(64).fill(0xff)
+    const wrapped = {
+      sendFeature: async () => {},
+      readFeature: async () => ff,
+    }
+    const c = new AkkoClient(wrapped as never)
+    expect(await c.getMacro(49)).toEqual({ repeatCount: 0, events: [] })
+  })
 })
