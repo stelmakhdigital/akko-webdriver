@@ -357,9 +357,49 @@ def test_report(h):
             raise RuntimeError(f'report rate restore to {orig} failed')
 
 
+# ---- user picture (per-key RGB) ----
+def get_light_pic(h, layer=0):
+    out = bytearray()
+    for p in range(6):
+        out += h.command(0x8C, bytes([layer, 255, p]), accept_zero=True)
+    return bytes(out)
+
+
+def set_light_pic(h, data, layer=0, settle=0.06):
+    for p in range(7):
+        f = bytearray(64)
+        f[0], f[1], f[2], f[3] = 0x0C, layer, 255, p
+        f[4] = 42 if p == 6 else 56
+        f[5] = 1 if p == 6 else 0
+        f[8:64] = data[p * 56:(p + 1) * 56]
+        cksum(f)
+        h.send(f)
+        time.sleep(settle)
+
+
+def test_lightpic(h):
+    orig = get_light_pic(h)
+    test = bytearray(orig)
+    test[0:12] = bytes([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255])  # slots 0..3
+    if bytes(test[0:12]) == bytes(orig[0:12]):
+        test[0:12] = bytes([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+    try:
+        set_light_pic(h, bytes(test))
+        back = get_light_pic(h)
+        ok = back[:378] == bytes(test[:378]) and back[378:] == orig[378:]
+        return ok, f'slots 0..3 set -> read {list(back[0:12])} (want {list(test[0:12])}); bytes 378..383 preserved={back[378:] == orig[378:]}', 'PASS'
+    finally:
+        set_light_pic(h, orig)
+        for _ in range(3):
+            if get_light_pic(h)[:378] == orig[:378]:
+                break
+            time.sleep(0.15)
+        else:
+            raise RuntimeError('light picture restore failed')
+
 TESTS = {
     'kb': test_kboption, 'sleep': test_sleep, 'light': test_light,
-    'keymap': test_keymap, 'macro': test_macro, 'snap': test_snap, 'report': test_report,
+    'keymap': test_keymap, 'macro': test_macro, 'snap': test_snap, 'lightpic': test_lightpic, 'report': test_report,
 }
 
 

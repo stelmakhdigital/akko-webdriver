@@ -356,3 +356,7 @@
   после прогона сверено с исходным состоянием. 81/81 тестов.
 - Ещё не проверено живьём: per-key RGB (user picture), HID-анимация
   нажатий (нужен браузер), прошивка.
+- Per-key RGB (user picture 0x0c/0x8c): живой round-trip 2026-12-23 PASS
+  (live-write-check --only lightpic): запись 7 кадров [0c,layer,255,page,
+  size,sizeHi] +56B@8, read-back 6×64B; байты 378..383 не пишутся и
+  сохраняются. TS setLightPicBytes verify на все 384 байта поэтому валиден.
