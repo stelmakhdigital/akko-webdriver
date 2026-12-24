@@ -63,6 +63,10 @@
       body { margin: 0; min-height: 100vh; background: var(--bg); }
       body::before { content: ''; position: fixed; z-index: -1; inset: 0; pointer-events: none; background: linear-gradient(125deg, rgba(242,184,75,.045), transparent 32rem); }
       [hidden] { display: none !important; }
+      /* <i> is a container here (cutaway state, progress bar, diff columns), never
+       * emphasis: nothing in this UI is set in italic. */
+      i,
+      em { font-style: normal; }
       button, input, select { font: inherit; }
       button { cursor: pointer; }
       button:disabled { cursor: not-allowed; opacity: .48; }
@@ -401,6 +405,12 @@
       #calib .sw-part::before { background: #8a5a2a; }
       #calib .sw-done::before { background: #2c7f57; }
       #keymap .profilebox { display: flex; align-items: end; gap: 8px; margin-bottom: 2px; }
+      #keymap .profilerow { display: flex; align-items: end; flex-wrap: wrap; gap: 8px 10px; margin: 0 0 6px; }
+      #keymap .profilerow .fld { margin: 0; max-width: 220px; }
+      #keymap .profilerow button { min-height: 34px; padding: 6px 11px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface-raised); color: var(--text); font-size: var(--t-dense); }
+      #keymap .profilerow button:hover:not(:disabled) { border-color: var(--accent); }
+      #keymap .profilerow button:disabled { opacity: .5; }
+      #keymap [data-profilehint]:not(:empty) { margin: 0 0 12px; padding: 0; border: 0; background: none; }
       #keymap .profile-chip { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-raised); color: var(--faint); font: var(--t-meta) var(--font-mono); white-space: nowrap; }
       #keymap .profile-chip[data-on="true"] { color: var(--accent); border-color: var(--accent-soft); }
       #keymap .profilebox button { min-height: 34px; padding: 6px 11px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface-raised); color: var(--text); font-size: var(--t-dense); }

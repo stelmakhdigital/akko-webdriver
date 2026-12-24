@@ -68,6 +68,9 @@ const fromEvents = (events: MacroEvent[]): Step[] => {
 export function createMacroPanel(host: HTMLElement, h: MacroHooks) {
   host.innerHTML = `
     <h2>Макросы</h2>
+    <p class="lede">Последовательность нажатий в одном из 50 слотов. Соберите шаги, сохраните
+      слот, затем назначьте его клавише во вкладке «Раскладка».</p>
+    <div class="grp-title">Слот</div>
     <div class="toolrow">
       <div class="row2">
         <label class="fld"><span>Слот</span><select data-slot></select></label>
@@ -86,6 +89,7 @@ export function createMacroPanel(host: HTMLElement, h: MacroHooks) {
       </div>
     </div>
     <p class="hint" data-copyhint>«Оттуда» только читает чужой слот в редактор, «туда» перезаписывает его.</p>
+    <div class="grp-title">Шаг</div>
     <div class="stepform">
       <label class="fld"><span>Тип</span><select data-kind>
         <option value="keyboard">Клавиша</option>

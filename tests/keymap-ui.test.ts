@@ -197,24 +197,51 @@ describe('layer comparison', () => {
   })
 })
 
-describe('active layer and knob presets', () => {
-  it('names the layer the board is answering from', () => {
+describe('active profile and knob presets', () => {
+  it('names the profile the board is running', () => {
     const { q } = mount(new Map([[0, new Uint8Array(FACTORY_MATRIX)]]), true, 2)
-    expect(q('[data-active]').textContent).toBe('Активный слой: 2')
+    expect(q('[data-active]').textContent).toBe('Активный профиль: 2')
     expect(q('[data-active]').dataset.on).toBe('true')
   })
 
-  it('offers to switch only to another layer', async () => {
+  it('warns that the matrix is edited in profile 0 while another one runs', () => {
+    const { q } = mount(new Map([[0, new Uint8Array(FACTORY_MATRIX)]]), true, 2)
+    expect(q('[data-profilehint]').textContent).toMatch(/Активен профиль 2/)
+    expect(q('[data-profilehint]').textContent).toMatch(/в профиле 0/)
+    expect(q('[data-profilehint]').className).toContain('is-warn')
+  })
+
+  it('says the edits land where they are visible when profile 0 runs', () => {
+    const { q } = mount(new Map([[0, new Uint8Array(FACTORY_MATRIX)]]), true, 0)
+    expect(q('[data-profilehint]').className).not.toContain('is-warn') // info carries no tone
+    expect(q('[data-profilehint]').textContent).toMatch(/профиле 0 - он сейчас и активен/)
+  })
+
+  it('switches the profile the select names, not the layer select', async () => {
     const { calls, panel, q } = mount(new Map([[0, new Uint8Array(FACTORY_MATRIX)], [1, new Uint8Array(FACTORY_MATRIX)]]), true, 0)
-    q<HTMLSelectElement>('[data-layer]').value = '1'
     await panel.load()
     const btn = q<HTMLButtonElement>('[data-activate]')!
+    expect(btn.disabled).toBe(true) // the select already shows the running profile
+    const profile = q<HTMLSelectElement>('[data-profile]')!
+    profile.value = '2'
+    profile.dispatchEvent(new Event('change'))
     expect(btn.disabled).toBe(false)
-    expect(btn.textContent).toContain('Сделать активным: 1')
+    expect(btn.textContent).toContain('Переключить на профиль 2')
     btn.click()
     await flush()
-    expect(calls.activated).toEqual([1])
-    expect(q('[data-msg]').textContent).toMatch(/отвечает со слоя 1/)
+    expect(calls.activated).toEqual([2])
+    expect(q('[data-msg]').textContent).toMatch(/отвечает профилем 2/)
+    expect(q('[data-active]').textContent).toBe('Активный профиль: 2')
+  })
+
+  it('keeps a pending profile choice across a layer reload', async () => {
+    const { panel, q } = mount(new Map([[0, new Uint8Array(FACTORY_MATRIX)], [1, new Uint8Array(FACTORY_MATRIX)]]), true, 0)
+    await panel.load()
+    const profile = q<HTMLSelectElement>('[data-profile]')!
+    profile.value = '3'
+    profile.dispatchEvent(new Event('change'))
+    await panel.load()
+    expect(profile.value).toBe('3')
   })
 
   it('leaves the switch alone without a board', () => {

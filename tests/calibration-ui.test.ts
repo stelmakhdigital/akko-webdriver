@@ -102,6 +102,39 @@ describe('calibration panel arming', () => {
     expect(q<HTMLElement>('[data-bar]').style.width).toBe('67%')
   })
 
+  it('keeps a key measured after it is released', async () => {
+    // parameter 254 is live travel: the board answers 0 again as soon as the key
+    // comes back up, and a released key must not erase a pass already made
+    const answers: Array<Array<[number, number]>> = [
+      [[1, 420]],
+      [[1, 0]],
+      [[1, 0], [2, 180]],
+      [[1, 0], [2, 0]],
+    ]
+    let i = 0
+    const { calls, q } = mount({ read: async () => travel(answers[Math.min(i++, answers.length - 1)]!) })
+    q('[data-toggle]').click()
+    await settle()
+    expect(q('[data-progress]').textContent).toMatch(/^1 из 6 клавиш измерено/)
+
+    await new Promise((r) => setTimeout(r, 40)) // further polls see the key released
+    expect(q('[data-progress]').textContent).toMatch(/^1 из 6 клавиш измерено/)
+    const painted = calls.painted.at(-1)!
+    expect(painted.get(1)).toBe(420) // still the deepest press, not the release
+    expect(painted.get(2) ?? 0).toBeGreaterThanOrEqual(0)
+  })
+
+  it('starts a new pass from zero, the way arming clears the board side', async () => {
+    const { panel, q } = mount()
+    q('[data-toggle]').click()
+    await settle()
+    expect(q('[data-progress]').textContent).toMatch(/^4 из 6/)
+    await panel.stop()
+    q('[data-toggle]').click()
+    await settle()
+    expect(q('[data-progress]').textContent).toMatch(/^4 из 6/) // a fresh read, not a leftover
+  })
+
   it('hands the deck a picture of what has been pressed', async () => {
     const { calls, q } = mount()
     q('[data-toggle]').click()

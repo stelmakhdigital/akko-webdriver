@@ -56,6 +56,13 @@ export function createCalibrationPanel(host: HTMLElement, h: CalibrationHooks) {
   let timer: number | undefined
   /** last measurement, kept so re-entering the tab repaints without a read */
   let last: CalibrationState | null = null
+  /** Deepest travel seen per slot since this pass was armed.
+   *
+   *  Parameter 254 publishes how far a key is down *right now*, so the moment a
+   *  key is released the board reads 0 again. Counted from the raw read, the
+   *  progress and the deck fell back toward zero on every release; the latch is
+   *  what makes "эту клавишу я уже продавил" a fact that survives letting go. */
+  let deepest = new Map<number, number>()
 
   const hold = () => h.holdMs?.() ?? 2000
   const poll = () => h.pollMs?.() ?? 350
@@ -97,10 +104,12 @@ export function createCalibrationPanel(host: HTMLElement, h: CalibrationHooks) {
       return
     }
     try {
-      const values = new Map<number, number>()
       const raw = await h.read()
-      for (let i = 0; i < raw.length; i++) if (raw[i]! > 0) values.set(i, raw[i]!)
-      last = { values, doneRaw: h.doneRaw() }
+      for (let i = 0; i < raw.length; i++) {
+        const v = raw[i]!
+        if (v > (deepest.get(i) ?? 0)) deepest.set(i, v)
+      }
+      last = { values: new Map(deepest), doneRaw: h.doneRaw() }
       h.paint(last)
       draw()
     } catch (e) {
@@ -114,6 +123,7 @@ export function createCalibrationPanel(host: HTMLElement, h: CalibrationHooks) {
   }
 
   const start = async () => {
+    deepest = new Map()
     arming = true
     btn.disabled = true
     setHint(msg, 'Включаю режим измерения…', 'busy')

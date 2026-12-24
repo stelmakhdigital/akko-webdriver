@@ -31,6 +31,8 @@ const keyOptions = [...new Map(KEYMAP.filter((k) => k.usage !== null).map((k) =>
 export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
   host.innerHTML = `
     <h2>Раскладка</h2>
+    <p class="lede">Что клавиша отправляет компьютеру. Выберите клавишу на схеме выше, затем
+      один из способов ниже и «Записать».</p>
     <div class="layerrow">
       <label class="fld"><span>Слой</span><select data-layer>
         <option value="0">Слой 0 (основной)</option>
@@ -39,24 +41,36 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
         <option value="3">Слой 3</option>
       </select></label>
       <div class="profilebox">
-        <span class="profile-chip" data-active data-on="false">Активный слой: —</span>
-        <button data-activate disabled>Сделать активным</button>
+        <span class="profile-chip" data-active data-on="false">Активный профиль: —</span>
       </div>
     </div>
+    <div class="profilerow">
+      <label class="fld"><span>Профиль</span><select data-profile>
+        <option value="0">Профиль 0</option>
+        <option value="1">Профиль 1</option>
+        <option value="2">Профиль 2</option>
+        <option value="3">Профиль 3</option>
+      </select></label>
+      <button data-activate disabled>Переключить профиль</button>
+    </div>
+    <div class="hint" data-profilehint></div>
     <p class="hint" data-sel>Выберите клавишу на клавиатуре выше</p>
     <div class="remap-grid">
       <div class="remap-card">
         <h3>Клавиша</h3>
+        <p class="hint">Отправить обычной клавишей: нажмите кнопку и вдавите клавишу-источник.</p>
         <button data-pick-key>Выбрать на клавиатуре</button>
         <p class="hint" data-pick-hint>Нажмите клавишу-источник</p>
       </div>
       <div class="remap-card">
         <h3>Медиа</h3>
+        <p class="hint">Громкость, воспроизведение, сон: consumer-коды вместо клавиши.</p>
         <select data-cardmedia aria-label="Медиа-клавиша"></select>
         <button data-write-media>Записать</button>
       </div>
       <div class="remap-card">
         <h3>Макрос</h3>
+        <p class="hint">Запустить последовательность из слота макросов.</p>
         <select data-cardmacro aria-label="Макрос"></select>
         <select data-cardmtype aria-label="Тип макроса">
           <option value="repeat_times">Повтор при удержании</option>
@@ -67,7 +81,7 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
       </div>
       <div class="remap-card">
         <h3>Отключить</h3>
-        <p class="hint">Клавиша перестаёт что-либо делать</p>
+        <p class="hint">Клавиша перестаёт что-либо делать: полезно против случайных нажатий.</p>
         <button data-write-disable>Записать</button>
       </div>
     </div>
@@ -130,6 +144,10 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
   const presetBox = q('[data-knobpresets]')!
   const activeChip = q('[data-active]')!
   const activateBtn = q<HTMLButtonElement>('[data-activate]')!
+  const profileSel = q<HTMLSelectElement>('[data-profile]')!
+  const profileHint = q('[data-profilehint]')!
+  /** a pending choice in the profile select must survive the repaints around it */
+  let profileTouched = false
 
   const renderKnob = () => {
     const live = cache.get(Number(layerSel.value))
@@ -213,14 +231,30 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
     }
   }
 
-  /** Which layer the board is actually answering from, and the way to change it. */
+  /** Which profile the board runs, and the way to change it.
+   *
+   *  A profile is one of the four configurations in the keyboard's memory. The layer
+   *  select above is a matrix *inside* profile 0, because per-profile matrix access
+   *  has never been verified on a live board. Reading the profile number off that
+   *  select made two different things look like one, and profiles seemed missing.
+   */
   const renderProfile = () => {
     const active = h.activeProfile()
-    activeChip.textContent = active >= 0 ? `Активный слой: ${active}` : 'Активный слой: —'
+    activeChip.textContent = active >= 0 ? `Активный профиль: ${active}` : 'Активный профиль: —'
     activeChip.dataset.on = String(active >= 0)
-    const layer = Number(layerSel.value)
-    activateBtn.disabled = !h.ready() || active === layer
-    activateBtn.textContent = active === layer ? 'Уже активен' : `Сделать активным: ${layer}`
+    if (active >= 0 && !profileTouched) profileSel.value = String(active)
+    const want = Number(profileSel.value)
+    activateBtn.disabled = !h.ready() || active === want
+    activateBtn.textContent = active === want ? 'Уже активен' : `Переключить на профиль ${want}`
+    setHint(
+      profileHint,
+      active < 0
+        ? 'Профили - четыре конфигурации в памяти клавиатуры. Активный виден после подключения.'
+        : active === 0
+          ? 'Назначения ниже читаются и пишутся в профиле 0 - он сейчас и активен.'
+          : `Активен профиль ${active}, а назначения ниже читаются и пишутся в профиле 0. Пока клавиатура отвечает профилем ${active}, эти правки на неё не влияют.`,
+      active > 0 ? 'warn' : 'info',
+    )
   }
 
   const setFocus = (slots: number[] | null, source: 'conflict' | 'compare' | null = null) => {
@@ -377,18 +411,24 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
     }
   }
   activateBtn.addEventListener('click', async () => {
-    const layer = Number(layerSel.value)
+    const index = Number(profileSel.value)
+    profileTouched = true
     activateBtn.disabled = true
-    setHint(msg, `Включаю слой ${layer}…`, 'busy')
+    setHint(msg, `Включаю профиль ${index}…`, 'busy')
     try {
-      await h.setActiveProfile(layer)
-      cache.delete(layer)
+      await h.setActiveProfile(index)
+      renderProfile()
+      cache.delete(Number(layerSel.value))
       await load()
-      setHint(msg, `Клавиатура отвечает со слоя ${layer} ✓`, 'ok')
+      setHint(msg, `Клавиатура отвечает профилем ${index} ✓`, 'ok')
     } catch (e) {
       renderProfile()
       setHint(msg, `Ошибка: ${e instanceof Error ? e.message : e}`, 'err')
     }
+  })
+  profileSel.addEventListener('change', () => {
+    profileTouched = true
+    renderProfile()
   })
   layerSel.addEventListener('change', () => void load())
   cmpSel.addEventListener('change', () => {

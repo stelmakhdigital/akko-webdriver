@@ -225,25 +225,20 @@ def hid_identity(node):
         return None
 
 
-def find_input_nodes(config_dev):
-    """Sibling hidraw nodes of the same physical device that send key reports.
+def input_nodes_for(vid, pid, port=None):
+    """hidraw nodes of this device that send key reports, optionally on one port.
 
     The config interface (feature reports only) never carries presses; those come
     from the HID keyboard interfaces, which are separate hidraw nodes with the
-    same VID:PID and the same USB port prefix in HID_PHYS.
+    same VID:PID and (usually) the same USB port prefix in HID_PHYS.
     """
-    target = os.path.basename(config_dev)
-    want = hid_identity(target)
-    if not want:
-        return []
-    port = want[2].rsplit('/', 1)[0]
     found = []
     for path in sorted(glob.glob('/sys/class/hidraw/hidraw*')):
         node = os.path.basename(path)
-        if node == target:
-            continue
         ident = hid_identity(node)
-        if not ident or (ident[0], ident[1]) != (want[0], want[1]) or port not in ident[2]:
+        if not ident or (ident[0], ident[1]) != (vid, pid):
+            continue
+        if port and port not in ident[2]:
             continue
         try:
             rd = open(f'{path}/device/report_descriptor', 'rb').read()
@@ -259,6 +254,14 @@ def find_input_nodes(config_dev):
     return found
 
 
+def find_input_nodes(config_dev):
+    """Interface nodes that sit next to this config node, on the same USB port."""
+    want = hid_identity(os.path.basename(config_dev))
+    if not want:
+        return []
+    return input_nodes_for(want[0], want[1], want[2].rsplit('/', 1)[0])
+
+
 class InputWatcher:
     """Read key-press input reports from the keyboard interfaces, non-blocking.
 
@@ -268,14 +271,27 @@ class InputWatcher:
     keycap highlight and the travel animation in the browser.
     """
 
-    def __init__(self, nodes, enabled=True):
+    # a hidraw node whose device is gone stays "readable" forever and answers EIO to
+    # every read. Leaving such an fd in the set burned a core and silently killed the
+    # press mirror, which is exactly what a re-plug used to do to the travel animation.
+    FATAL_READ_ERRNOS = frozenset({errno.EIO, errno.ENODEV, errno.ENXIO, errno.EBADF, errno.EPIPE})
+    RESCAN_FIRST_S = 1.0
+    RESCAN_MAX_S = 10.0
+
+    def __init__(self, nodes, enabled=True, config_dev=None, vidpid=None):
         self.nodes = nodes            # [{'dev': ..., 'reports': {id: bytes}}]
         self.enabled = enabled
+        self.config_dev = config_dev  # feature node, to find its siblings again
+        self.vidpid = vidpid          # fallback identity when even that node moved
         self.fds = {}
+        self.down = {}                # dev -> error: interface that died, awaiting a re-scan
         self.queue = collections.deque(maxlen=256)
         self.lock = threading.Lock()
         self.error = None
         self.drops = 0
+        self.rescans = 0
+        self.rescan_at = 0.0
+        self.rescan_gap = self.RESCAN_FIRST_S
         self.last_log = {}
         self.stopped = threading.Event()
         self.thread = None
@@ -283,40 +299,98 @@ class InputWatcher:
     def start(self):
         if not self.enabled:
             return
-        for node in self.nodes:
-            try:
-                fd = os.open(node['dev'], os.O_RDONLY | os.O_NONBLOCK)
-            except OSError as e:
-                self.error = f'{node["dev"]}: {e}'
-                continue
-            self.fds[fd] = node
-        if not self.fds:
-            return
+        for node in list(self.nodes):
+            self._open(node)
+        # the thread runs even with nothing open: a keyboard plugged in later, or
+        # renumbered by a re-plug, must be picked up without restarting the bridge
         self.thread = threading.Thread(target=self._loop, name='hid-input', daemon=True)
         self.thread.start()
 
+    def _open(self, node):
+        """Mirror one interface node; True when the descriptor is live."""
+        try:
+            fd = os.open(node['dev'], os.O_RDONLY | os.O_NONBLOCK)
+        except OSError as e:
+            self.error = f'{node["dev"]}: {e}'
+            self._mark_down(node, str(e))
+            return False
+        self.fds[fd] = node
+        self.down.pop(node['dev'], None)
+        if node not in self.nodes:
+            self.nodes.append(node)
+        self.rescan_gap = self.RESCAN_FIRST_S
+        return True
+
+    def _mark_down(self, node, reason):
+        self.down[node['dev']] = reason
+        if node in self.nodes:
+            self.nodes.remove(node)
+        self.rescan_at = time.monotonic() + self.rescan_gap
+
+    def _close_dead(self, fd, reason):
+        node = self.fds.pop(fd, None)
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        if node is None:
+            return
+        self.error = reason
+        self._mark_down(node, reason)
+        sys.stderr.write(f'in ! {node["dev"]}: mirror lost ({reason}), re-scanning\n')
+
+    def _rescan(self):
+        """Find the keyboard interfaces again.
+
+        Re-plugging the cable renumbers hidraw, so the old path is simply gone and the
+        only honest recovery is to re-discover the nodes by identity.
+        """
+        self.rescans += 1
+        fresh = find_input_nodes(self.config_dev) if self.config_dev and os.path.exists(self.config_dev) else []
+        if not fresh and self.vidpid:
+            fresh = input_nodes_for(*self.vidpid)  # even the config node moved: match the device
+        open_devs = {n['dev'] for n in self.fds.values()}
+        for node in fresh:
+            if node['dev'] in open_devs:
+                continue
+            if self._open(node):
+                sizes = ', '.join(f'id {k} = {v} B' for k, v in sorted(node['reports'].items()))
+                sys.stderr.write(f'in + {node["dev"]} ({sizes}): mirror back\n')
+        if self.fds:
+            self.error = None
+            self.down.clear()
+            self.rescan_gap = self.RESCAN_FIRST_S
+            self.rescan_at = 0.0
+            return
+        self.rescan_gap = min(self.rescan_gap * 2, self.RESCAN_MAX_S)
+        self.rescan_at = time.monotonic() + self.rescan_gap
+
     def _loop(self):
         while not self.stopped.is_set():
+            if not self.fds:
+                if time.monotonic() >= self.rescan_at:
+                    self._rescan()
+                else:
+                    self.stopped.wait(0.2)
+                continue
             fds = list(self.fds)
-            if not fds:
-                return
             try:
                 readable, _, _ = select.select(fds, [], [], 0.2)
             except (OSError, ValueError):
-                return
+                self.stopped.wait(0.05)  # descriptor vanished mid-select: retry on what is left
+                continue
             for fd in readable:
                 try:
                     data = os.read(fd, 4096)
                 except BlockingIOError:
                     continue
                 except OSError as e:
-                    self.error = f'{self.fds[fd]["dev"]}: {e.__class__.__name__} [errno {e.errno}]'
-                    if e.errno == errno.ENODEV:
-                        self.fds.pop(fd, None)
-                        try:
-                            os.close(fd)
-                        except OSError:
-                            pass
+                    who = self.fds.get(fd, {'dev': '?'})['dev']
+                    reason = f'{e.__class__.__name__} [errno {e.errno}]'
+                    if e.errno in self.FATAL_READ_ERRNOS:
+                        self._close_dead(fd, reason)
+                    else:
+                        self.error = f'{who}: {reason}'
                     continue
                 report = self._decode(self.fds[fd], data)
                 self._log(fd, data, report)
@@ -327,6 +401,8 @@ class InputWatcher:
                     self.queue.append(report)
                     if len(self.queue) == before:  # deque(maxlen) overwrote the oldest
                         self.drops += 1
+            if self.down and time.monotonic() >= self.rescan_at:
+                self._rescan()
         for fd in list(self.fds):
             try:
                 os.close(fd)
@@ -386,7 +462,7 @@ class InputWatcher:
         self.stopped.set()
 
     def describe(self):
-        return [
+        live = [
             {
                 'dev': n['dev'],
                 'reports': {str(k): v for k, v in n['reports'].items()},
@@ -395,6 +471,14 @@ class InputWatcher:
             }
             for n in self.nodes
         ]
+        # an interface that died is reported as down instead of disappearing from the
+        # list: the page has to be able to say "presses are not mirrored right now",
+        # and 'listening: true' on a dead node used to hide exactly that
+        down = [
+            {'dev': dev, 'reports': {}, 'kinds': {}, 'listening': False, 'error': err}
+            for dev, err in self.down.items()
+        ]
+        return live + down
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -535,7 +619,13 @@ def main():
     except OSError as e:
         ap.error(f'cannot open {args.dev}: {e} (udev rule missing?)')
 
-    watcher = InputWatcher([] if args.no_input else find_input_nodes(args.dev), enabled=not args.no_input)
+    vid, pid = hid.dev.get('vid'), hid.dev.get('pid')
+    watcher = InputWatcher(
+        [] if args.no_input else find_input_nodes(args.dev),
+        enabled=not args.no_input,
+        config_dev=args.dev,
+        vidpid=(vid, pid) if vid and pid else None,
+    )
     watcher.start()
 
     Handler.hid = hid
