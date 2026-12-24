@@ -8,7 +8,7 @@ import {
   encodeLightPic,
   type LightSetting,
 } from '../src/protocol/light'
-import { AkkoClient } from '../src/protocol/client'
+import { AkkoClient, LightPicMismatch } from '../src/protocol/client'
 import { CMD, Checksum } from '../src/protocol/commands'
 import { MockTransport } from '../src/device/mock'
 import { applyChecksum } from '../src/protocol/checksum'
@@ -145,6 +145,47 @@ describe('user picture per-key colour (0x8c / 0x0c)', () => {
     }
     // data begins at byte 8
     expect(sets[0]!.slice(6, 8)).toEqual(new Uint8Array([0, sets[0]![7]!]))
+  })
+
+  it('survives reads that answer their own request (WebHID sees this)', async () => {
+    const { MagnetismMockTransport } = await import('../src/device/mock')
+    const t = new MagnetismMockTransport(128)
+    const c = new AkkoClient(t)
+    const pic = new Uint8Array(128 * 3)
+    pic[0] = 0xff
+    pic[3 * 40 + 1] = 0x80
+    await c.setLightPicBytes(pic, { settleMs: 1 })
+    // a board that has not replaced the feature buffer yet answers the request
+    // itself: byte 0 would come back as 0x8c, which hidraw discards and a
+    // browser cannot. Two stale pages must not corrupt the picture.
+    t.echoReads = 2
+    expect(await c.getLightPicBytes()).toEqual(pic)
+    expect(t.sent.filter((f) => f[0] === 0x8c).length).toBeGreaterThan(6)
+  })
+
+  it('names the matrix slot when the picture does not come back', async () => {
+    const { MagnetismMockTransport } = await import('../src/device/mock')
+    // the board takes the write and forgets it: only the verify can tell
+    class Forgets extends MagnetismMockTransport {
+      override async sendFeature(data: Uint8Array): Promise<void> {
+        if (data[0] === 0x0c) return
+        await super.sendFeature(data)
+      }
+    }
+    const c = new AkkoClient(new Forgets(128))
+    const pic = new Uint8Array(128 * 3)
+    pic[3 * 7] = 0xff // slot 7
+    await expect(c.setLightPicBytes(pic, { settleMs: 1 })).rejects.toThrowError(LightPicMismatch)
+    await expect(c.setLightPicBytes(pic, { settleMs: 1 })).rejects.toThrow(/byte 21/)
+  })
+
+  it('does not verify the tail the wire cannot write', async () => {
+    const { c } = await setup()
+    const pic = new Uint8Array(128 * 3)
+    pic[378] = 0x40 // beyond the 378 B (126 keys) the official frames carry
+    await c.setLightPicBytes(pic, { settleMs: 1 })
+    const back = await c.getLightPicBytes()
+    expect(back[378]).toBe(0) // the store really does keep its own value there
   })
 
   it('colours decode to per-slot rgb numbers', () => {

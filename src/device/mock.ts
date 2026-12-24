@@ -66,6 +66,11 @@ export class MagnetismMockTransport implements FeatureTransport {
   private rfVersion = 1043
   /** responses queued at send time, so concurrent reads get their own reply */
   private queue: Uint8Array[] = []
+  /** Play the part of a board that has not replaced the feature buffer yet: the
+   *  next N read commands answer their own request frame. WebHID sees this and
+   *  has to re-ask (AkkoClient.command echoGuard); without it the guard would
+   *  only ever be exercised on hardware. */
+  echoReads = 0
 
   /** KEYMODE (7) and SNAP (9) are 1 byte per slot; other params are u16. */
   private width(param: number): number {
@@ -230,6 +235,11 @@ export class MagnetismMockTransport implements FeatureTransport {
   private queueReply(data: Uint8Array): void {
     const GETS = [0xe5, 0x8f, 0x84, 0x87, 0x89, 0x91, 0x8a, 0x8b, 0x83, 0x8c, 0xc5]
     if (!GETS.includes(data[0]!)) return
+    if (this.echoReads > 0) {
+      this.echoReads--
+      this.queue.push(new Uint8Array(data))
+      return
+    }
     this.queue.push(this.computeResponse(data))
   }
 

@@ -15,6 +15,11 @@ export interface KeyDef {
 
 export const KEYMAP = keymapData as KeyDef[]
 
+/** What a matrix slot is called on the case: used wherever an error has to
+ *  point at a real key instead of a byte offset. */
+export const keyLabel = (slot: number): string =>
+  KEYMAP.find((k) => k.slot === slot)?.label ?? `слот ${slot}`
+
 /** Physical travel limits of the 5075 V5 TMR, mm (official DB id 3800:
  *  travel .1–3.4 step .005; firePress/fireLift .005–2.5). */
 export const TRAVEL_MIN_MM = 0.1

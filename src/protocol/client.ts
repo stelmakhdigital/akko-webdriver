@@ -39,6 +39,38 @@ export interface SleepTime {
   deep24: number
 }
 
+/** Bytes of the user picture the wire can actually change: the official app
+ *  sends 7 pages of 56 B with the last one cut at 42 (378 B = 126 keys), so the
+ *  tail of the 128*3 store is never written and must not be verified. */
+const PICTURE_BYTES = 378
+
+/** How many leading bytes decide "this answer is really our own request".
+ *  The header (cmd + params) plus the BIT7 checksum at byte 7: a real payload
+ *  would have to reproduce all of it to be mistaken for an echo. */
+const ECHO_SIGNATURE = 8
+
+/** True when the answer is the request coming back untouched. The board answers
+ *  into the same 64-byte feature buffer the request was written to, so a read
+ *  that lands before the device has replaced it returns our own frame. The
+ *  hidraw path hides this with a discard read (see scripts/live-write-check.py
+ *  `command`); WebHID has no such step, so the caller has to notice it. */
+function isRequestEcho(r: Uint8Array, req: Uint8Array): boolean {
+  if (r[0] === 0) return false
+  for (let i = 0; i < ECHO_SIGNATURE; i++) if (r[i] !== req[i]) return false
+  return true
+}
+
+/** The user picture went to the board and did not come back the same. It
+ *  carries the matrix slot so the UI can name the key instead of a byte index. */
+export class LightPicMismatch extends Error {
+  readonly slot: number
+  constructor(readonly byte: number, readonly got: number, readonly want: number) {
+    super(`lightpic verify failed at byte ${byte}: ${got} != ${want}`)
+    this.name = 'LightPicMismatch'
+    this.slot = Math.floor(byte / 3)
+  }
+}
+
 export class AkkoClient {
   static readonly REPORT_RATES = REPORT_RATES
   /** device 3800 keeps four profiles (official DB: layer: 4) */
@@ -51,18 +83,36 @@ export class AkkoClient {
     cmd: Cmd,
     extra: Uint8Array = new Uint8Array(),
     checksum: Checksum = Checksum.BIT7,
-    { tries = 6, delayMs = 60, acceptZero = false }: { tries?: number; delayMs?: number; acceptZero?: boolean } = {},
+    {
+      tries = 6,
+      delayMs = 60,
+      acceptZero = false,
+      echoGuard = false,
+    }: { tries?: number; delayMs?: number; acceptZero?: boolean; echoGuard?: boolean } = {},
   ): Promise<Uint8Array> {
     const req = new Uint8Array(REPORT_LEN)
     req[0] = cmd
     req.set(extra.subarray(0, Math.min(extra.length, REPORT_LEN - 1)), 1)
     applyChecksum(req, checksum)
     await this.t.sendFeature(req)
+    let echoes = 0
     for (let i = 0; i < tries; i++) {
       const r = await this.t.readFeature()
+      if (echoGuard && isRequestEcho(r, req)) {
+        // still our own frame: ask again, the device needs another round to
+        // replace the feature buffer with the real answer
+        echoes++
+        await this.t.sendFeature(req)
+        await new Promise((s) => setTimeout(s, delayMs))
+        continue
+      }
       if (acceptZero || r[0] !== 0) return r
       await new Promise((s) => setTimeout(s, delayMs))
     }
+    if (echoes)
+      throw new Error(
+        `device answers 0x${cmd.toString(16)} only with our own request (${echoes} stale reads)`,
+      )
     throw new Error(`device did not answer 0x${cmd.toString(16)}`)
   }
 
@@ -142,7 +192,10 @@ export class AkkoClient {
   }
 
   /** Per-key colour storage (user picture). Family _getLightPic: request
-   *  [8c, layer, 255, page] read over 6 pages of 64 B -> 128*3 RGB bytes. */
+   *  [8c, layer, 255, page] read over 6 pages of 64 B -> 128*3 RGB bytes.
+   *  Every page is read behind the echo guard: this is the read that came back
+   *  as its own request in the browser (byte 0 = 0x8c), which made a perfectly
+   *  good write look like a corrupt keyboard. */
   async getLightPicBytes(layer = 0, pages = 6): Promise<Uint8Array> {
     const out = new Uint8Array(64 * pages)
     for (let p = 0; p < pages; p++) {
@@ -150,7 +203,7 @@ export class AkkoClient {
         CMD.GET_USERPIC,
         new Uint8Array([layer, 255, p]),
         Checksum.BIT7,
-        { acceptZero: true },
+        { acceptZero: true, echoGuard: true, delayMs: 80 },
       )
       out.set(r.subarray(0, 64), p * 64)
     }
@@ -181,10 +234,20 @@ export class AkkoClient {
       await this.t.sendFeature(f)
       await new Promise((s) => setTimeout(s, settleMs))
     }
-    const back = await this.getLightPicBytes(layer)
-    for (let i = 0; i < bytes.length; i++)
-      if (back[i] !== bytes[i])
-        throw new Error(`lightpic verify failed at byte ${i}: ${back[i]} != ${bytes[i]}`)
+    // the store lands in flash: read it back a few times before blaming the write
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await new Promise((s) => setTimeout(s, settleMs))
+      const back = await this.getLightPicBytes(layer)
+      const bad = Math.min(bytes.length, PICTURE_BYTES)
+      let first = -1
+      for (let i = 0; i < bad; i++)
+        if (back[i] !== bytes[i]) {
+          first = i
+          break
+        }
+      if (first < 0) return
+      if (attempt === 2) throw new LightPicMismatch(first, back[first]!, bytes[first]!)
+    }
   }
 
   async getDebounce(): Promise<Uint8Array> {

@@ -31,6 +31,7 @@ import {
   DEFAULT_RAW,
   factoryResetValues,
   KEYMAP,
+  keyLabel,
   nonFactorySlots,
   plural,
   setHint,
@@ -179,12 +180,16 @@ view.update(new Uint16Array(128), 200)
 
 let picMode = false
 const cmBtn = $('colormode') as HTMLButtonElement
-cmBtn.addEventListener('click', () => {
-  picMode = !picMode
-  view.setColorMode(picMode ? 'picture' : 'travel')
-  cmBtn.textContent = picMode ? 'Картинка' : 'Ход'
-  cmBtn.setAttribute('aria-pressed', String(picMode))
-})
+/** Deck painted from travel values or from the colours the board stores. Two
+ *  callers: the segmented button, and the lighting panel, which has the right
+ *  to show what it has just written instead of leaving it invisible. */
+function setDeckPicture(on: boolean) {
+  picMode = on
+  view.setColorMode(on ? 'picture' : 'travel')
+  cmBtn.textContent = on ? 'Картинка' : 'Ход'
+  cmBtn.setAttribute('aria-pressed', String(on))
+}
+cmBtn.addEventListener('click', () => setDeckPicture(!picMode))
 
 /**
  * Travel calibration. The board records the deepest travel it sees while the
@@ -255,6 +260,7 @@ const light = createLightPanel($('light'), {
   // travel filter, which is the other thing allowed to dim keys
   groupTarget: (slots) => view.setFocus(slots.length ? new Set(slots) : null),
   applyPicGroup: (slots, rgb) => writePic(slots, rgb),
+  showPicture: () => setDeckPicture(true),
   apply: async (s) => {
     if (!state) throw new Error('нет устройства')
     await state.client.setLightSetting(s)
@@ -1122,7 +1128,6 @@ function downloadSnapshot() {
   setHint($('snap-msg'), `Снимок сохранён ✓ 4 параметра x ${SNAPSHOT_SLOTS} клавиш - им же и возвращается.`, 'ok')
 }
 
-const keyLabel = (slot: number) => KEYMAP.find((k) => k.slot === slot)?.label ?? `слот ${slot}`
 
 function currentState() {
   if (!state) throw new Error('нет устройства')

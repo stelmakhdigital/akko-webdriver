@@ -88,6 +88,7 @@
       .grp-title,
       .addform-title,
       #editor .rt-head,
+      #light .pal-title,
       .inspector dt,
       #editor .livemode-state,
       .live-chip,
@@ -116,7 +117,7 @@
         letter-spacing: 0;
       }
       .card h3,
-      #light .picfill h3,
+      #light .lcard h3,
       #keymap .remap-card h3 {
         font-size: var(--t-body);
         font-weight: 600;
@@ -128,6 +129,8 @@
       .hint,
       #firmware .warn,
       #editor .livemode-desc,
+      #light .lcard .note,
+      #light .pal-text .note,
       .side-note {
         color: var(--muted);
         font-size: var(--t-body);
@@ -426,12 +429,32 @@
       #system .servicerow .hint { margin: 0; }
       #system .btn.danger[aria-confirm="true"] { color: var(--accent-ink); background: var(--err); border-color: var(--err); font-weight: 600; }
       .preview { height: 12px; max-width: 320px; margin-top: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-hover); }
-      #light .master { margin-bottom: 16px; }
-      #light .picfill { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
-      #light .picfill h3 { margin: 0 0 6px; }
-      #light .picfill .note { margin: 0 0 14px; color: var(--faint); font-size: var(--t-dense); max-width: 60ch; }
-      #light .picfill .seg { margin-bottom: 14px; }
-      #light .picfill .affect { margin: 0 0 14px; }
+      #light .master { margin-bottom: 18px; }
+      /* one colour, two destinations: the band sits above both cards on purpose */
+      #light .palette { display: flex; align-items: center; justify-content: space-between; gap: 14px 24px; flex-wrap: wrap; padding: 14px 0; border-block: 1px solid var(--line); }
+      #light .pal-text { flex: 1 1 320px; min-width: 0; }
+      #light .pal-title { display: block; margin-bottom: 6px; color: var(--faint); }
+      #light .pal-text .note { margin: 0; max-width: 62ch; }
+      #light .palette .colorline { flex: 1 1 260px; align-items: center; min-width: 0; }
+      #light .palette input[type=color] { width: 52px; height: 40px; min-height: 0; padding: 2px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface-raised); }
+      #light .palette .swatches { margin: 0; }
+      /* the two writes, side by side and each with its own button */
+      #light .light-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; margin-top: 20px; }
+      #light .lcard { min-width: 0; }
+      #light .lcard + .lcard { padding-left: 32px; border-left: 1px solid var(--line); margin-left: -32px; }
+      #light .lcard h3 { margin: 0 0 6px; }
+      #light .lcard .note { margin: 0 0 16px; max-width: 58ch; }
+      #light .lcard .seg { margin-bottom: 14px; }
+      #light .lcard .affect { margin: 0 0 14px; }
+      #light .lcard .btns { margin-top: 16px; align-items: center; gap: 10px 14px; }
+      /* the colour dot repeats the shared picker inside both action buttons */
+      #light .cdot { display: inline-block; width: 11px; height: 11px; margin-right: 8px; border: 1px solid rgba(0,0,0,.45); border-radius: 50%; vertical-align: 0; background: var(--accent); box-shadow: 0 0 0 1px var(--line-strong); }
+      #light .btns .dirty { color: var(--accent); font: var(--t-meta) var(--font-mono); }
+      #light button.pending { box-shadow: 0 0 0 1px var(--accent); }
+      #light .modebox { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-raised); }
+      #light .modebox .note { margin: 0 0 10px; }
+      #light .modebox button { min-height: 34px; padding: 6px 11px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: transparent; color: var(--text); font-size: var(--t-dense); }
+      #light .modebox button:hover:not(:disabled) { border-color: var(--accent); }
       #macro .steps { max-height: 420px; overflow-y: auto; margin: 14px 0 0; }
       #macro .steps-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; margin-top: 18px; }
       #macro .steps-head h3 { margin: 0; }
@@ -478,7 +501,7 @@
       @media (max-width: 1180px) { #editor .ed-grid { grid-template-columns: minmax(0, 1fr); } #editor .switch-card { max-width: 460px; } }
       @media (max-width: 900px) { #editor .sliders-grid { grid-template-columns: minmax(0, 1fr); } }
       @media (max-width: 1080px) { .app-grid { grid-template-columns: 176px minmax(0, 1fr); gap: 16px; padding: 18px; } .topbar { padding-inline: 18px; } .statusline { padding-inline: 18px; } }
-      @media (max-width: 760px) { .deck-tools { gap: 8px 10px; } .deck-tools .btn { width: auto; } .topbar { min-height: 66px; gap: 12px; flex-wrap: wrap; } .brand { min-width: 0; font-size: var(--t-section); } .header-context { display: none; } .top-actions { margin-left: auto; } .statusline { padding-block: 7px; align-items: flex-start; flex-direction: column; gap: 6px; } .chips { width: 100%; overflow-x: auto; } .app-grid { display: block; padding: 14px; } .sidebar { position: static; margin-bottom: 18px; } .side-section { border-bottom: 0; padding-bottom: 0; } .side-label, .device-card, .side-note { display: none; } nav.tabs { display: flex; overflow-x: auto; gap: 5px; padding-bottom: 2px; min-width: 0; } nav.tabs [role=tab] { width: auto; min-width: max-content; text-align: center; } .workspace-head { display: block; } .page-subtitle { font-size: var(--t-meta); } .keyboard-stage { padding: 12px 10px; border-radius: var(--r-md); } .inspector { gap: 8px 14px; } .inspector dl { margin-left: 0; } .card { padding: 16px; border-radius: var(--r-md); } .cols, #editor .ed-grid { grid-template-columns: minmax(0, 1fr); gap: 18px; } #editor .switch-card { max-width: 380px; margin: 0 auto; } #editor .sliders-grid { grid-template-columns: minmax(0, 1fr); } #keymap .remap-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } #keymap .knobrow { grid-template-columns: 1fr; } footer { padding-inline: 14px; } footer span:last-child { float: none; display: block; margin-top: 5px; } details { padding-inline: 14px; } }
+      @media (max-width: 760px) { .deck-tools { gap: 8px 10px; } .deck-tools .btn { width: auto; } .topbar { min-height: 66px; gap: 12px; flex-wrap: wrap; } .brand { min-width: 0; font-size: var(--t-section); } .header-context { display: none; } .top-actions { margin-left: auto; } .statusline { padding-block: 7px; align-items: flex-start; flex-direction: column; gap: 6px; } .chips { width: 100%; overflow-x: auto; } .app-grid { display: block; padding: 14px; } .sidebar { position: static; margin-bottom: 18px; } .side-section { border-bottom: 0; padding-bottom: 0; } .side-label, .device-card, .side-note { display: none; } nav.tabs { display: flex; overflow-x: auto; gap: 5px; padding-bottom: 2px; min-width: 0; } nav.tabs [role=tab] { width: auto; min-width: max-content; text-align: center; } .workspace-head { display: block; } .page-subtitle { font-size: var(--t-meta); } .keyboard-stage { padding: 12px 10px; border-radius: var(--r-md); } .inspector { gap: 8px 14px; } .inspector dl { margin-left: 0; } .card { padding: 16px; border-radius: var(--r-md); } .cols, #editor .ed-grid { grid-template-columns: minmax(0, 1fr); gap: 18px; } #light .light-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; } #light .lcard + .lcard { padding-left: 0; border-left: 0; margin-left: 0; padding-top: 18px; border-top: 1px solid var(--line); } #editor .switch-card { max-width: 380px; margin: 0 auto; } #editor .sliders-grid { grid-template-columns: minmax(0, 1fr); } #keymap .remap-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } #keymap .knobrow { grid-template-columns: 1fr; } footer { padding-inline: 14px; } footer span:last-child { float: none; display: block; margin-top: 5px; } details { padding-inline: 14px; } }
       @media (max-width: 430px) { .topbar { padding-inline: 14px; } .top-actions { width: 100%; flex-wrap: wrap; } .top-actions .seg { flex: 0 0 auto; } .top-actions .btn { width: 100%; } .chips { flex-wrap: wrap; overflow: visible; } .chips span { flex: 0 0 auto; } #keymap .remap-grid { grid-template-columns: 1fr; } }
       @media (max-width: 700px) { .kb text.val { display: none; } }
       @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
