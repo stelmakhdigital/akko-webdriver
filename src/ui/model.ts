@@ -155,6 +155,15 @@ export function setHint(el: HTMLElement, text: string, kind: HintKind = 'info') 
   if (text && kind !== 'info') el.classList.add(`is-${kind}`)
 }
 
+/** Russian plural form for a count, so readouts never say "1 клавиш". */
+export function plural(n: number, one: string, few: string, many: string): string {
+  const tail = n % 100
+  if (tail >= 11 && tail <= 14) return many
+  const last = tail % 10
+  if (last === 1) return one
+  return last >= 2 && last <= 4 ? few : many
+}
+
 /** Format raw wire value as mm with 2 decimals (fw >= 1280: ×200). */
 export const fmtMm = (raw: number, stepMult: number) =>
   (raw / stepMult).toFixed(2)

@@ -10,7 +10,7 @@ import {
   quadToBinding,
   type Binding,
 } from '../protocol/keymap'
-import { KEYMAP, type KeyDef , setHint} from './model'
+import { KEYMAP, type KeyDef, plural, setHint } from './model'
 
 export interface KeymapHooks {
   ready: () => boolean
@@ -21,15 +21,6 @@ export interface KeymapHooks {
 }
 
 const labelOf = (slot: number) => KEYMAP.find((k) => k.slot === slot)?.label ?? `слот ${slot}`
-
-/** Russian plurals for the audit counts, so the panel does not read "1 клавиш". */
-function plural(n: number, one: string, few: string, many: string): string {
-  const tail = n % 100
-  if (tail >= 11 && tail <= 14) return many
-  const last = tail % 10
-  if (last === 1) return one
-  return last >= 2 && last <= 4 ? few : many
-}
 
 const keyOptions = [...new Map(KEYMAP.filter((k) => k.usage !== null).map((k) => [k.usage!, k])).values()]
 

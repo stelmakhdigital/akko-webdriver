@@ -305,6 +305,19 @@
       #light .picfill .seg { margin-bottom: 14px; }
       #light .picfill .affect { margin: 0 0 14px; }
       #macro .steps { max-height: 420px; overflow-y: auto; margin: 14px 0 0; }
+      #macro .steps-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; margin-top: 18px; }
+      #macro .steps-head h3 { margin: 0; }
+      #macro .steps-head .hint { margin: 0; font: .72rem var(--font-mono); }
+      #macro .copyrow { display: flex; align-items: flex-end; gap: 10px 16px; flex-wrap: wrap; margin-top: 14px; }
+      #macro .copyrow .fld { margin: 0; }
+      #macro .copyrow .btns { margin-top: 0; }
+      #macro .copyrow select { width: 156px; max-width: 156px; }
+      #macro [data-copyhint] { margin: 8px 0 0; }
+      #macro [data-copy-out][aria-confirm="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+      #macro .step[draggable="true"] { cursor: grab; }
+      #macro .step.dragging { opacity: .4; cursor: grabbing; }
+      #macro .step.drop-before { box-shadow: inset 0 3px 0 0 var(--accent); }
+      #macro .step.drop-after { box-shadow: inset 0 -3px 0 0 var(--accent); }
       #macro .stepform { display: flex; align-items: flex-end; gap: 10px 14px; flex-wrap: wrap; margin-top: 18px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-raised); }
       #macro .stepform .fld { margin: 0; }
       #macro .stepform select { min-width: 148px; max-width: 220px; }
