@@ -132,10 +132,6 @@ const diagram = `
           </g>
         </svg>
         <p class="switch-live"><span class="pos" data-pos>0.00 мм</span><i class="state" data-state>Отпущена</i></p>
-        <label class="live-src" title="Разрез опускается вместе с клавишей и срабатывает ровно на настроенной точке">
-          <input type="checkbox" data-live disabled>
-          <span>Живой ход</span>
-        </label>
         <div class="switch-legend"><span><i class="sw-act"></i>Срабатывание</span><span><i class="sw-rel"></i>Отпускание</span><span><i class="sw-rt"></i>RT-зона</span></div>
       </div>
 `
@@ -150,6 +146,14 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
       ${diagram}
       <div class="ed-controls">
         <p class="affect">Изменение затронет: <b data-affect>—</b></p>
+        <div class="livemode" data-livemode>
+          <label class="livemode-row" title="Режим самой клавиатуры: она начинает слать реальный ход клавиши. Пороги не меняются, на запись это не влияет.">
+            <input type="checkbox" data-live disabled aria-describedby="livemode-desc">
+            <b class="livemode-title">Живой ход</b>
+            <span class="livemode-state" data-live-state>Нужна клавиатура</span>
+          </label>
+          <p class="livemode-desc" id="livemode-desc">Включи и нажми клавишу: разрез опустится вместе с ней, и будет видно, сколько хода ещё до активации. Пока режим включён, клавиатура может не печатать - он снимается этим же переключателем.</p>
+        </div>
         <div class="sliders-grid">
           <div class="slider" data-s data-which="act"><span>Актуация</span><output></output><div class="range-ends"><span data-min></span><span data-max></span></div></div>
           <div class="slider" data-s data-which="rel"><span>Отпускание</span><output></output><div class="range-ends"><span data-min></span><span data-max></span></div></div>
@@ -182,6 +186,7 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
   const colorRow = q<HTMLElement>('[data-colorrow]')
   const picInput = q('[data-pic]') as HTMLInputElement
   const liveIn = q<HTMLInputElement>('[data-live]')
+  const liveState = q<HTMLElement>('[data-live-state]')
   const picApply = q<HTMLButtonElement>('[data-picapply]')
   const svg = host.querySelector<SVGSVGElement>('.switch-svg')!
   const thrSet = q<SVGGElement>('.thr-set')!
@@ -250,6 +255,19 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
 
   /** No device data: the cutaway keeps the physical travel scale, but the
    *  thresholds are device state — showing defaults for them would be a lie. */
+  /** One word that says what the live-travel switch will do if you touch it:
+   *  the panel can be offline, mid-flight, streaming or idle, and a bare
+   *  checkbox says none of that. */
+  function setLiveState(mode: 'device' | 'off' | 'on' | 'busy') {
+    liveState.textContent = {
+      device: 'Нужна клавиатура',
+      off: 'Выключен',
+      on: 'Идёт ход',
+      busy: 'Переключаю',
+    }[mode]
+    liveState.dataset.mode = mode
+  }
+
   function setOffline() {
     setHidden(true)
     for (const s of sliders) {
@@ -263,6 +281,7 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
     if (streaming) setStreaming(false)
     liveIn.checked = false
     liveIn.disabled = true
+    setLiveState('device')
     setHint(msg, 'Подключите клавиатуру', 'warn')
   }
 
@@ -272,6 +291,7 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
     for (const b of [applyBtn, resetBtn, allBtn]) b.disabled = false
     picApply.disabled = false
     liveIn.disabled = !h.setLiveTravel
+    setLiveState(!h.setLiveTravel ? 'device' : streaming ? 'on' : 'off')
   }
 
 
@@ -560,13 +580,16 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
   liveIn.addEventListener('change', async () => {
     const wanted = liveIn.checked
     liveIn.disabled = true // one switch flight at a time: the board needs a settle
+    setLiveState('busy')
     try {
       await h.setLiveTravel?.(wanted)
       setStreaming(wanted)
+      setLiveState(wanted ? 'on' : 'off')
       setHint(msg, wanted ? 'Клавиатура присылает аналоговый ход' : 'Живой ход выключен', 'info')
     } catch (e) {
       liveIn.checked = !wanted
       setStreaming(!wanted)
+      setLiveState(!wanted ? 'on' : 'off')
       setHint(msg, `Живой ход не включился: ${e instanceof Error ? e.message : e}`, 'err')
     } finally {
       liveIn.disabled = !h.setLiveTravel || !h.ready?.()
@@ -603,6 +626,7 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
     setLiveTravelUi(on: boolean) {
       liveIn.checked = on
       setStreaming(on)
+      setLiveState(on ? 'on' : 'off')
     },
     /** Stop everything this panel scheduled. The environment can be pulled out
      *  from under it (tests, teardown): an intro press still in flight would

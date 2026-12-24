@@ -135,6 +135,12 @@ describe('keycap cutaway states', () => {
     expect(c.buttons.every((b) => b.disabled)).toBe(true)
     expect(c.msg.textContent).toMatch(/Подключите/)
     expect(c.msg.className).toContain('is-warn')
+    // the live-travel switch must not read as a working control without a device
+    const sw = document.querySelector<HTMLInputElement>('#editor [data-live]')!
+    expect(sw.disabled).toBe(true)
+    expect(document.querySelector<HTMLElement>('#editor [data-live-state]')!.textContent).toBe('Нужна клавиатура')
+    const desc = document.getElementById(sw.getAttribute('aria-describedby') ?? '')
+    expect(desc?.textContent).toMatch(/до активации/)
     // sliders park on factory positions, never on the browser midpoint
     expect(c.ranges.map((r) => Number(r.value))).toEqual([2, 2, 0.1, 0.1])
   })

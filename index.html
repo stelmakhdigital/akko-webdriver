@@ -85,6 +85,7 @@
       .addform-title,
       #editor .rt-head,
       .inspector dt,
+      #editor .livemode-state,
       .live-chip,
       #editor .switch-live .state,
       .diff-rows .head {
@@ -122,6 +123,7 @@
       .lede,
       .hint,
       #firmware .warn,
+      #editor .livemode-desc,
       .side-note {
         color: var(--muted);
         font-size: var(--t-body);
@@ -330,10 +332,20 @@
       #editor .switch-live .pos { color: var(--text); font: var(--t-section) var(--font-mono); }
       #editor .switch-live .state { color: var(--faint); }
       #editor .switch-live .state.on { color: var(--accent); }
-      #editor .live-src { display: flex; align-items: center; gap: 7px; margin: 7px 2px 0; color: var(--muted); font-size: var(--t-meta); letter-spacing: 0; cursor: pointer; }
-      #editor .live-src input { width: 13px; height: 13px; min-width: 0; margin: 0; accent-color: var(--ok); cursor: pointer; }
-      #editor .live-src:has(input:checked) { color: var(--ok); }
-      #editor .live-src:has(input:disabled) { color: var(--faint); cursor: default; opacity: .7; }
+      #editor .livemode { margin: 0 0 16px; padding: 11px 12px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface-raised); }
+      #editor .livemode-row { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; cursor: pointer; }
+      #editor .livemode-row input { flex: 0 0 auto; width: 18px; height: 18px; margin: 0; accent-color: var(--ok); cursor: pointer; }
+      #editor .livemode-title { flex: 0 0 auto; color: var(--text); font-size: var(--t-body); font-weight: 600; letter-spacing: 0; white-space: nowrap; }
+      #editor .livemode-state { flex: 0 0 auto; margin-left: auto; color: var(--faint); white-space: nowrap; }
+      #editor .livemode-desc { margin: 7px 0 0; max-width: none; }
+      /* the block says whether touching the switch would do anything at all */
+      #editor .livemode:has(input:checked) { border-color: rgba(101,211,154,.42); background: rgba(101,211,154,.07); }
+      #editor .livemode:has(input:checked) .livemode-title { color: var(--ok); }
+      #editor .livemode-state[data-mode='on'] { color: var(--ok); }
+      #editor .livemode-state[data-mode='busy'] { color: var(--accent); }
+      #editor .livemode:has(input:disabled) { opacity: .75; }
+      #editor .livemode:has(input:disabled) .livemode-row { cursor: default; }
+      #editor .livemode:has(input:disabled) .livemode-desc { color: var(--faint); }
       #editor .switch-legend { display: flex; justify-content: center; gap: 12px; margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--t-meta); }
       #editor .switch-legend i { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; vertical-align: 1px; } #editor .sw-act { background: var(--accent); } #editor .sw-rel { background: #9ba8b0; } #editor .sw-rt { background: var(--rt); }
       .affect { margin: 0 0 18px; color: var(--muted); font-size: var(--t-body); } .affect b { color: var(--accent); }

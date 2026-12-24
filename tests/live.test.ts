@@ -107,7 +107,8 @@ function mount(start: KeyDef, liveTravelHook?: (on: boolean) => Promise<void>) {
   mounted.push(editor)
   const cap = (slot: number) => document.querySelector<SVGGElement>(`#keyboard g[data-slot="${slot}"]`)!
   const liveBox = document.querySelector<HTMLInputElement>('#editor [data-live]')!
-  return { live, picked, selected: () => selected, cap, chip, state, pos, liveBox, samples }
+  const liveState = () => document.querySelector<HTMLElement>('#editor [data-live-state]')!.textContent
+  return { live, picked, selected: () => selected, cap, chip, state, pos, liveBox, samples, liveState }
 }
 
 /** the cutaway schedules an intro press; a pending one must not outlive the test */
@@ -213,6 +214,30 @@ describe('analog travel from the vendor channel', () => {
     expect(document.querySelectorAll('#keyboard g.held')).toHaveLength(0)
   })
 
+  it('says what the switch is, instead of leaving a bare checkbox', async () => {
+    const unwired = mount(E)
+    expect(unwired.liveBox.disabled).toBe(true)
+    expect(unwired.liveState()).toBe('Нужна клавиатура')
+
+    const calls: boolean[] = []
+    const m = mount(E, async (on) => { calls.push(on) })
+    expect(m.liveState()).toBe('Выключен')
+
+    m.liveBox.checked = true
+    m.liveBox.dispatchEvent(new Event('change'))
+    expect(m.liveState()).toBe('Переключаю') // the flight is visible, not silent
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(m.liveState()).toBe('Идёт ход')
+
+    m.liveBox.checked = false
+    m.liveBox.dispatchEvent(new Event('change'))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(m.liveState()).toBe('Выключен')
+    expect(calls).toEqual([true, false])
+  })
+
   it('ignores travel reports while the channel is off', () => {
     const m = mount(E)
     m.live.apply(5, travel(2.4), 'vendor')
@@ -257,6 +282,7 @@ describe('analog travel from the vendor channel', () => {
     await Promise.resolve()
     await Promise.resolve()
     expect(m.liveBox.checked).toBe(false)
+    expect(m.liveState()).toBe('Выключен') // a refusal must not leave "Идёт ход" behind
     expect(document.querySelector('#editor [data-msg]')?.textContent).toMatch(/не включился/)
   })
 })
