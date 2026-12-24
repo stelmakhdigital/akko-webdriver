@@ -490,6 +490,21 @@ function readBridgeConfig(): { url: string; token: string } {
   }
 }
 let bridgeCfg = readBridgeConfig()
+
+/**
+ * The bridge block is for keyboards that live on another computer, and for
+ * everyone else it is noise next to the snapshot tools. It shows up when it is
+ * asked for (`?bridge=1`), when an address already exists (`?hid=` or a saved
+ * one), or when a bridge actually answered the probe - a board plugged in next
+ * to the browser never sees it.
+ */
+const BRIDGE_ARG = new URLSearchParams(location.search).has('bridge')
+function revealBridgeUi(): void {
+  const box = document.getElementById('hid-bridge')
+  if (box) box.hidden = false
+}
+if (BRIDGE_ARG || bridgeCfg.url || bridgeCfg.token) revealBridgeUi()
+
 /** Feature transport of the live bridge link; also the door to /input. */
 let bridgeTransport: HttpHidTransport | null = null
 /** Bridge picked up by probing, kept in memory only: a saved address is always
@@ -635,6 +650,7 @@ async function autoDiscoverBridge(): Promise<BridgeMatch | null> {
     token: bridgeCfg.token || undefined,
   })
   if (!match) return null
+  revealBridgeUi()
   ;($('hidurl') as HTMLInputElement).value = match.url
   setHint(
     $('hid-msg'),
