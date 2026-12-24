@@ -53,8 +53,10 @@ firmware update. Дизайн — тёмный дашборд (Wooting Hub-ст�
       SNAP(9)=u16 индекс партнёра; SIMPLE per-slot write [65,param,0,slot,last,...];
       listSnapPairs/setSnapPair/clearSnapPair + read-back; UI-панель (клик A→B, список, убрать);
       mock width-aware (keymode u8/travel u16), 6 тестов snap + acceptZero для magnetism-GET
-- [ ] Keymap + слои (+ knob)
-- [ ] Макросы
+- [x] Keymap + слои (+ knob) — закрыто ниже: кодек keymatrix (чтение 512 Б/слой, per-slot quad
+      с read-back), вкладка «Раскладка», проверки конфликтов и сравнение слоёв
+- [x] Макросы — закрыто ниже: слоты 0–49, шаги клавиш/мыши с задержками, перетаскивание
+      порядка, длительность последовательности, копирование между слотами
 - [x] Подсветка — эффекты/скорость/яркость/color/dazzle: кодек light.ts (mirror official),
       GET 0x87/SET 0x07 (BIT8!), option-color override, white=0xFAFFFA, user picture read (0x8c);
       панель #light (эффект select, слайдеры, color, dazzle, Применить); 10 тестов на capture

@@ -246,8 +246,8 @@ Chrome на Linux правило не заменяет и обычно не тр
 
 CI (GitHub Actions) на каждый push гоняет lint + `tsc` + тесты + сборку, а на
 push в `master` ещё и выкладывает `dist/` на **GitHub Pages** (job `deploy`).
-Один раз нужно включить источник сборки: *Settings → Pages → Build and
-deployment → Source: GitHub Actions*. После этого сайт живёт по
+Источник сборки — GitHub Actions (*Settings → Pages → Build and deployment →
+Source: GitHub Actions*, в этом репозитории включено). Сайт живёт по
 `https://<владелец>.github.io/akko-webdriver/` — https там же и потому, что
 вне secure context браузер отключает WebHID.
 
