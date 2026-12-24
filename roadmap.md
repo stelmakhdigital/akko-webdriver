@@ -239,8 +239,22 @@ firmware update. Дизайн — тёмный дашборд (Wooting Hub-ст�
       tsc/eslint/vitest 162/162/build = 0, проверено headless на `?demo=1`:
       12 в группе → 71 приглушено из 83 → сброс → 0, кнопка снова неактивна
 - [ ] Дизайн-токены и светлая тема (отклонена в DESIGN.md — остаётся только токен-инвентаризация)
-- [ ] udev-правило + README (Linux/Chrome)
-- [ ] CI + деплой на Pages, лицензия (решение за пользователем), дисклеймер
+- [x] udev-правило + README (Linux/Chrome). `research/setup-udev.sh` (38ee:0001 → MODE 0666,
+      группа plugdev, reload + trigger) был, раздел README переписан честно: правило нужно не
+      браузеру, а HID-мосту (`/dev/hidraw*`), дампам usbmon/hidraw и нативной отладке; отдельно
+      разобраны два реальных исключения Chrome на Linux - не-secure context (WebHID отключается,
+      правило не помогает) и snap-песочница без `raw-usb`/`udev`
+- [x] CI + деплой на Pages + лицензия + дисклеймер. CI (`.github/workflows/ci.yml`) гонял
+      lint/tsc/тесты/сборку и складывал `dist` в артефакт - добавлен job `deploy`: push в master
+      собирает и выкладывает `dist` на GitHub Pages (`configure-pages` → `upload-pages-artifact` →
+      `deploy-pages`, permissions `pages:write`, concurrency на `pages`, требует один раз включить
+      источник «GitHub Actions» в настройках репо). Чтобы одна сборка жила и в корне, и в
+      подкаталоге, добавлен `vite.config.ts` с `base: './'` (абсолютный `/assets/...` даёт пустую
+      страницу на сайт-под-путём); проверено локально: `dist` раздан из `/akko-webdriver/`,
+      демо-режим, «Раскладка» и «Макросы» открываются, 404 нет. Лицензия - MIT (`LICENSE`,
+      правообладатель stelmakhdigital): инструмент должен быть пригоден к форкам и личным
+      сборкам, а «AS IS» в тексте лицензии и раздел «Ответственность» в README делают
+      дисклеймер неотделимым от копии. Раздел «Деплой» переписан под Pages + Cloudflare
 
 ## Риск-лист
 - Протокол зашит в Rust-бинарь → зависимость от live-захвата (главный риск, снимается usbmon)

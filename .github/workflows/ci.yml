@@ -31,3 +31,39 @@ jobs:
           name: dist
           path: dist
           retention-days: 7
+
+  # GitHub Pages: the site is static, and WebHID needs https, which Pages gives.
+  # Needs Settings -> Pages -> Source: GitHub Actions (one-time).
+  deploy:
+    if: github.event_name == 'push' && github.ref_name == 'master'
+    needs: check
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - run: git init --object-format=sha256
+      - run: git remote add origin https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
+      - run: git fetch --depth=1 origin ${{ github.ref_name }} && git checkout FETCH_HEAD
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --prod=false
+      - run: pnpm build
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - id: deployment
+        uses: actions/deploy-pages@v4
