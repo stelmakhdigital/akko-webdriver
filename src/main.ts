@@ -270,6 +270,8 @@ const macro = createMacroPanel($('macro'), {
 })
 
 const keymapPanel = createKeymapPanel($('keymap'), {
+  // the layout panel points the deck at conflicts and layer differences
+  focusGroup: (slots) => view.setFocus(slots && slots.length ? new Set(slots) : null),
   ready: () => state !== null,
   load: (layer) => {
     if (!state) throw new Error('нет устройства')
@@ -313,7 +315,9 @@ function activateTab(btn: HTMLButtonElement, focus = false) {
     document.getElementById(b.dataset.tab!)!.hidden = !on
   }
   if (focus) btn.focus()
+  // whoever owns the deck highlight gets it back on entry
   if (activeTab === 'light') light.paintGroup()
+  else if (activeTab === 'keymap') keymapPanel.repaintFocus()
   else refreshFilter()
 }
 for (const [i, b] of tabButtons.entries()) {

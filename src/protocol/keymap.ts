@@ -41,6 +41,78 @@ export function bindingToQuad(b: Binding): [number, number, number, number] {
   }
 }
 
+/** What two keys "do the same thing" means. null = nothing worth comparing:
+ *  a disabled key is supposed to be duplicated, and an unknown quad cannot be
+ *  judged without guessing what the firmware meant. */
+export function bindingIdentity(b: Binding): string | null {
+  switch (b.type) {
+    case 'key':
+      return `key:${b.usage}`
+    case 'consumer':
+      return `consumer:${b.usage}`
+    case 'macro':
+      return `macro:${b.macroIndex}:${b.macroType}`
+    default:
+      return null
+  }
+}
+
+export interface ConflictGroup {
+  binding: Binding
+  slots: number[]
+}
+
+/**
+ * Bindings that more than one key carries in the same layer.
+ *
+ * One macro on several keys is a normal thing to want, so macros are left out;
+ * what people actually hunt for is a key that ended up doing what another key
+ * already does.
+ */
+export function findConflicts(
+  matrix: Uint8Array,
+  opts: { exclude?: ReadonlySet<number>; includeMacros?: boolean } = {},
+): ConflictGroup[] {
+  if (matrix.length !== 512) throw new Error(`matrix must be 512 bytes, got ${matrix.length}`)
+  const exclude = opts.exclude ?? KNOB_SLOT_SET
+  const groups = new Map<string, ConflictGroup>()
+  for (let slot = 0; slot < 128; slot++) {
+    if (exclude.has(slot)) continue
+    const q = matrix.subarray(slot * 4, slot * 4 + 4)
+    const b = quadToBinding([q[0]!, q[1]!, q[2]!, q[3]!])
+    if (!opts.includeMacros && b.type === 'macro') continue
+    const id = bindingIdentity(b)
+    if (id === null) continue
+    const g = groups.get(id) ?? { binding: b, slots: [] }
+    g.slots.push(slot)
+    groups.set(id, g)
+  }
+  return [...groups.values()].filter((g) => g.slots.length > 1).sort((a, b) => a.slots[0]! - b.slots[0]!)
+}
+
+export interface SlotDiff {
+  slot: number
+  a: Binding
+  b: Binding
+}
+
+/** Keys whose binding differs between two layers of the same board. */
+export function diffMatrices(a: Uint8Array, b: Uint8Array): SlotDiff[] {
+  if (a.length !== 512 || b.length !== 512) throw new Error('matrices must be 512 bytes')
+  const out: SlotDiff[] = []
+  for (let slot = 0; slot < 128; slot++) {
+    const qa = a.subarray(slot * 4, slot * 4 + 4)
+    const qb = b.subarray(slot * 4, slot * 4 + 4)
+    if (qa[0] === qb[0] && qa[1] === qb[1] && qa[2] === qb[2] && qa[3] === qb[3]) continue
+    out.push({
+      slot,
+      a: quadToBinding([qa[0]!, qa[1]!, qa[2]!, qa[3]!]),
+      b: quadToBinding([qb[0]!, qb[1]!, qb[2]!, qb[3]!]),
+    })
+  }
+  return out
+}
+
 export interface KeyDiff {
   slot: number
   binding: Binding
@@ -79,6 +151,10 @@ export const KNOB_SLOTS = [
   { slot: 91, label: 'Крутилка вправо' },
   { slot: 92, label: 'Нажатие крутилки' },
 ] as const
+
+/** Slots owned by the rotary encoder: the knob repeats key/media bindings by
+ *  design, so it must not count as a duplicate of the key it mirrors. */
+export const KNOB_SLOT_SET: ReadonlySet<number> = new Set(KNOB_SLOTS.map((k) => k.slot))
 
 export function bindingLabel(b: Binding): string {
   switch (b.type) {

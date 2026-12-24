@@ -1,10 +1,34 @@
-import { bindingLabel, bindingToQuad, CONSUMER_KEYS, decodeKeymap, FACTORY_MATRIX, KNOB_SLOTS, quadToBinding, type Binding } from '../protocol/keymap'
+import {
+  bindingLabel,
+  bindingToQuad,
+  CONSUMER_KEYS,
+  decodeKeymap,
+  diffMatrices,
+  FACTORY_MATRIX,
+  findConflicts,
+  KNOB_SLOTS,
+  quadToBinding,
+  type Binding,
+} from '../protocol/keymap'
 import { KEYMAP, type KeyDef , setHint} from './model'
 
 export interface KeymapHooks {
   ready: () => boolean
   load: (layer: number) => Promise<Uint8Array>
   apply: (layer: number, slot: number, quad: [number, number, number, number]) => Promise<void>
+  /** point the deck at a set of keys (null clears); one owner at a time */
+  focusGroup: (slots: number[] | null) => void
+}
+
+const labelOf = (slot: number) => KEYMAP.find((k) => k.slot === slot)?.label ?? `слот ${slot}`
+
+/** Russian plurals for the audit counts, so the panel does not read "1 клавиш". */
+function plural(n: number, one: string, few: string, many: string): string {
+  const tail = n % 100
+  if (tail >= 11 && tail <= 14) return many
+  const last = tail % 10
+  if (last === 1) return one
+  return last >= 2 && last <= 4 ? few : many
 }
 
 const keyOptions = [...new Map(KEYMAP.filter((k) => k.usage !== null).map((k) => [k.usage!, k])).values()]
@@ -49,6 +73,18 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
     <div class="btns">
       <button data-restore>Вернуть заводское</button>
     </div>
+    <h3>Проверка</h3>
+    <div class="audit" data-conflicts></div>
+    <div class="cmp">
+      <label class="fld"><span>Сравнить слой с</span><select data-cmp>
+        <option value="-1">не сравнивать</option>
+        <option value="0">слой 0</option>
+        <option value="1">слой 1</option>
+        <option value="2">слой 2</option>
+        <option value="3">слой 3</option>
+      </select></label>
+      <div class="audit" data-cmpout></div>
+    </div>
     <h3>Крутилка</h3>
     <div class="knobrows" data-knob></div>
     <h3>Изменённые клавиши</h3>
@@ -62,9 +98,18 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
   const mtypeSel = q<HTMLSelectElement>('[data-cardmtype]')!
   const selInfo = q('[data-sel]')!
   const diffsBox = q('[data-diffs]')!
+  const conflictsBox = q('[data-conflicts]')!
+  const cmpSel = q<HTMLSelectElement>('[data-cmp]')!
+  const cmpOut = q('[data-cmpout]')!
   const msg = q('[data-msg]')!
   const cache = new Map<number, Uint8Array>()
   let selected: number | null = null
+  /** a clicked conflict points the deck at those keys, a layer comparison at the
+   *  keys that differ. Only one of them is the owner at a time, and a re-render
+   *  must not steal the highlight from the other one. */
+  let focusSlots: number[] | null = null
+  let focusSource: 'conflict' | 'compare' | null = null
+  let focusConflictKey: string | null = null
 
   for (const c of CONSUMER_KEYS) {
     const o = document.createElement('option')
@@ -124,6 +169,116 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
     }
   }
 
+  const setFocus = (slots: number[] | null, source: 'conflict' | 'compare' | null = null) => {
+    focusSlots = slots?.length ? slots : null
+    focusSource = focusSlots ? source : null
+    if (!focusSlots) focusConflictKey = null
+    h.focusGroup(focusSlots)
+  }
+
+  /** Read the current layer without disturbing what is already on screen. */
+  const layerMatrix = async (layer: number): Promise<Uint8Array | null> => {
+    const hit = cache.get(layer)
+    if (hit) return hit
+    if (!h.ready()) return null
+    try {
+      const m = await h.load(layer)
+      cache.set(layer, m)
+      return m
+    } catch {
+      return null
+    }
+  }
+
+  function renderConflicts(live: Uint8Array | undefined) {
+    conflictsBox.replaceChildren()
+    if (!live) {
+      const p = document.createElement('p')
+      p.className = 'hint'
+      p.textContent = 'Конфликты видно после чтения слоя'
+      conflictsBox.append(p)
+      return
+    }
+    const found = findConflicts(live)
+    if (!found.length) {
+      const p = document.createElement('p')
+      p.className = 'audit-ok'
+      p.textContent = 'Конфликтов нет: каждая функция звучит с одной клавиши'
+      conflictsBox.append(p)
+      if (focusSource === 'conflict') setFocus(null)
+      return
+    }
+    for (const g of found) {
+      const key = `${bindingLabel(g.binding)}:${g.slots.join(',')}`
+      const row = document.createElement('button')
+      row.className = 'audit-row'
+      row.setAttribute('aria-pressed', String(focusConflictKey === key))
+      const what = document.createElement('b')
+      what.textContent = bindingLabel(g.binding)
+      const where = document.createElement('span')
+      where.textContent = g.slots.map(labelOf).join(' · ')
+      row.append(what, where)
+      row.addEventListener('click', () => {
+        if (focusSource === 'conflict' && focusConflictKey === key) {
+          setFocus(null)
+        } else {
+          focusConflictKey = key
+          setFocus(g.slots, 'conflict')
+        }
+        renderConflicts(cache.get(Number(layerSel.value)))
+      })
+      conflictsBox.append(row)
+    }
+    const note = document.createElement('p')
+    note.className = 'hint'
+    note.textContent = 'Нажми строку — клавиатура покажет эти клавиши. Крутилки не считаются, один макрос на нескольких клавишах — норма.'
+    conflictsBox.append(note)
+  }
+
+  async function renderCompare(layer: number) {
+    cmpOut.replaceChildren()
+    const other = Number(cmpSel.value)
+    if (other < 0 || other === layer) {
+      if (focusSource === 'compare') setFocus(null)
+      return
+    }
+    const mine = await layerMatrix(layer)
+    const theirs = await layerMatrix(other)
+    // the layer may have been read again meanwhile: do not paint over a newer choice
+    if (other !== Number(cmpSel.value) || layer !== Number(layerSel.value)) return
+    if (!mine || !theirs) {
+      const p = document.createElement('p')
+      p.className = 'hint'
+      p.textContent = 'Подключите клавиатуру — нужно прочитать оба слоя'
+      cmpOut.append(p)
+      return
+    }
+    const diff = diffMatrices(mine, theirs)
+    const head = document.createElement('p')
+    head.className = diff.length ? 'audit-row head' : 'audit-ok'
+    head.textContent = diff.length
+      ? `${diff.length} ${plural(diff.length, 'клавиша отличается', 'клавиши отличаются', 'клавиш отличаются')} от слоя ${other}`
+      : `Слой ${layer} совпадает со слоем ${other}`
+    cmpOut.append(head)
+    for (const d of diff.slice(0, 12)) {
+      const row = document.createElement('p')
+      row.className = 'audit-row'
+      const what = document.createElement('b')
+      what.textContent = labelOf(d.slot)
+      const where = document.createElement('span')
+      where.textContent = `сейчас: ${bindingLabel(d.a)} · слой ${other}: ${bindingLabel(d.b)}`
+      row.append(what, where)
+      cmpOut.append(row)
+    }
+    if (diff.length > 12) {
+      const more = document.createElement('p')
+      more.className = 'hint'
+      more.textContent = `и ещё ${diff.length - 12}`
+      cmpOut.append(more)
+    }
+    setFocus(diff.map((d) => d.slot), 'compare')
+  }
+
   const render = () => {
     const layer = Number(layerSel.value)
     const live = cache.get(layer)
@@ -151,6 +306,8 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
       selInfo.textContent = `Выбрано: ${key?.label ?? `слот ${selected}`} · сейчас: ${bindingLabel(cur)}`
     }
     renderKnob()
+    renderConflicts(live)
+    void renderCompare(layer)
   }
 
   const load = async () => {
@@ -165,6 +322,10 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
     }
   }
   layerSel.addEventListener('change', () => void load())
+  cmpSel.addEventListener('change', () => {
+    setFocus(null)
+    render()
+  })
 
   const doWrite = async (slot: number, quad: [number, number, number, number], ok: string) => {
     if (!h.ready()) {
@@ -175,6 +336,7 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
     try {
       await h.apply(Number(layerSel.value), slot, quad)
       cache.delete(Number(layerSel.value))
+      setFocus(null)
       await load()
       setHint(msg, ok, 'ok')
     } catch (e) {
@@ -220,6 +382,10 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
   render()
   return {
     load,
+    /** called when the layout tab becomes the owner of the deck highlight */
+    repaintFocus() {
+      h.focusGroup(focusSlots)
+    },
     isPickingSource: () => pickingSource,
     sourcePicked,
     select(slot: number) {
