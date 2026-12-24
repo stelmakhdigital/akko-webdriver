@@ -18,6 +18,10 @@ export interface KeymapHooks {
   apply: (layer: number, slot: number, quad: [number, number, number, number]) => Promise<void>
   /** point the deck at a set of keys (null clears); one owner at a time */
   focusGroup: (slots: number[] | null) => void
+  /** profile the board is running right now (0x84); -1 when unknown */
+  activeProfile: () => number
+  /** switch the running profile (0x04) */
+  setActiveProfile: (index: number) => Promise<void>
 }
 
 const labelOf = (slot: number) => KEYMAP.find((k) => k.slot === slot)?.label ?? `слот ${slot}`
@@ -27,12 +31,18 @@ const keyOptions = [...new Map(KEYMAP.filter((k) => k.usage !== null).map((k) =>
 export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
   host.innerHTML = `
     <h2>Раскладка</h2>
-    <label class="fld"><span>Слой</span><select data-layer>
-      <option value="0">Слой 0 (основной)</option>
-      <option value="1">Слой 1</option>
-      <option value="2">Слой 2 (Fn)</option>
-      <option value="3">Слой 3</option>
-    </select></label>
+    <div class="layerrow">
+      <label class="fld"><span>Слой</span><select data-layer>
+        <option value="0">Слой 0 (основной)</option>
+        <option value="1">Слой 1</option>
+        <option value="2">Слой 2 (Fn)</option>
+        <option value="3">Слой 3</option>
+      </select></label>
+      <div class="profilebox">
+        <span class="profile-chip" data-active data-on="false">Активный слой: —</span>
+        <button data-activate disabled>Сделать активным</button>
+      </div>
+    </div>
     <p class="hint" data-sel>Выберите клавишу на клавиатуре выше</p>
     <div class="remap-grid">
       <div class="remap-card">
@@ -77,6 +87,7 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
       <div class="audit" data-cmpout></div>
     </div>
     <h3>Крутилка</h3>
+    <div class="btns presets" data-knobpresets></div>
     <div class="knobrows" data-knob></div>
     <h3>Изменённые клавиши</h3>
     <div class="diffs" data-diffs></div>
@@ -116,6 +127,9 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
   }
 
   const knobBox = q('[data-knob]')!
+  const presetBox = q('[data-knobpresets]')!
+  const activeChip = q('[data-active]')!
+  const activateBtn = q<HTMLButtonElement>('[data-activate]')!
 
   const renderKnob = () => {
     const live = cache.get(Number(layerSel.value))
@@ -158,6 +172,55 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
       row.append(head, kind, value, apply)
       knobBox.append(row)
     }
+  }
+
+  /** Ready-made knob sets: the driver ships these three codes as the factory
+   *  volume knob (AudioVolumeDown / Mute / Up), and media transport is the other
+   *  thing nobody wants to pick off a 80-item list by hand. */
+  const KNOB_PRESETS: ReadonlyArray<{ label: string; codes: [number, number, number] }> = [
+    { label: 'Громкость', codes: [234, 233, 232] },
+    { label: 'Треки', codes: [198, 197, 205] },
+  ]
+
+  const renderPresets = () => {
+    presetBox.replaceChildren()
+    for (const preset of KNOB_PRESETS) {
+      const b = document.createElement('button')
+      b.textContent = preset.label
+      b.title = `${KNOB_SLOTS.map((k, i) => `${k.label}: ${preset.codes[i]}`).join(', ')}`
+      b.addEventListener('click', () => void applyPreset(preset))
+      presetBox.append(b)
+    }
+  }
+
+  const applyPreset = async (preset: { label: string; codes: [number, number, number] }) => {
+    if (!h.ready()) {
+      setHint(msg, 'Подключите клавиатуру', 'warn')
+      return
+    }
+    const layer = Number(layerSel.value)
+    setHint(msg, `Записываю «${preset.label}»…`, 'busy')
+    try {
+      for (const [i, { slot }] of KNOB_SLOTS.entries())
+        await h.apply(layer, slot, bindingToQuad({ type: 'consumer', usage: preset.codes[i]! }))
+      cache.delete(layer)
+      await load()
+      setHint(msg, `Крутилка: ${preset.label} ✓`, 'ok')
+    } catch (e) {
+      cache.delete(layer)
+      void load()
+      setHint(msg, `Ошибка: ${e instanceof Error ? e.message : e}`, 'err')
+    }
+  }
+
+  /** Which layer the board is actually answering from, and the way to change it. */
+  const renderProfile = () => {
+    const active = h.activeProfile()
+    activeChip.textContent = active >= 0 ? `Активный слой: ${active}` : 'Активный слой: —'
+    activeChip.dataset.on = String(active >= 0)
+    const layer = Number(layerSel.value)
+    activateBtn.disabled = !h.ready() || active === layer
+    activateBtn.textContent = active === layer ? 'Уже активен' : `Сделать активным: ${layer}`
   }
 
   const setFocus = (slots: number[] | null, source: 'conflict' | 'compare' | null = null) => {
@@ -298,6 +361,7 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
     }
     renderKnob()
     renderConflicts(live)
+    renderProfile()
     void renderCompare(layer)
   }
 
@@ -312,6 +376,20 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
       setHint(msg, `Ошибка: ${e instanceof Error ? e.message : e}`, 'err')
     }
   }
+  activateBtn.addEventListener('click', async () => {
+    const layer = Number(layerSel.value)
+    activateBtn.disabled = true
+    setHint(msg, `Включаю слой ${layer}…`, 'busy')
+    try {
+      await h.setActiveProfile(layer)
+      cache.delete(layer)
+      await load()
+      setHint(msg, `Клавиатура отвечает со слоя ${layer} ✓`, 'ok')
+    } catch (e) {
+      renderProfile()
+      setHint(msg, `Ошибка: ${e instanceof Error ? e.message : e}`, 'err')
+    }
+  })
   layerSel.addEventListener('change', () => void load())
   cmpSel.addEventListener('change', () => {
     setFocus(null)
@@ -370,9 +448,12 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
     void doWrite(selected, [...FACTORY_MATRIX.subarray(selected * 4, selected * 4 + 4)] as [number, number, number, number], 'Заводское назначение восстановлено ✓')
   })
 
+  renderPresets()
   render()
   return {
     load,
+    /** the board's active layer changed elsewhere (a reconnect, a reset) */
+    repaintProfile: renderProfile,
     /** called when the layout tab becomes the owner of the deck highlight */
     repaintFocus() {
       h.focusGroup(focusSlots)

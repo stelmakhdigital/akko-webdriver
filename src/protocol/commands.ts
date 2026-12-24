@@ -41,6 +41,9 @@ export const CMD = {
   GET_MAGNETISM_CALMAX: 0x9e,
   GET_MAGNETISM_FAST: 0x9f,
   GET_MAGNETISM_BY_ARR: 0xe5,
+  // 0xC5 in the J8 chain (07fba9e5.js overrides the family default of 128):
+  // the firmware of the 2.4 GHz domain, which is not the main MCU version.
+  GET_RF_VERSION: 0xc5,
 } as const
 
 export type Cmd = (typeof CMD)[keyof typeof CMD]

@@ -27,6 +27,29 @@ export interface KeyboardView {
   /** Whether the board lights at all: with the effect switched off, a lit dot
    *  on a keycap would be a claim the keyboard is not keeping. */
   setLightsEnabled: (on: boolean) => void
+  /** Travel calibration view: every keycap fills by how deep it has been pressed
+   *  since the pass started. null hands the deck back to the travel heat-map. */
+  setCalibration: (cal: CalibrationState | null) => void
+}
+
+export interface CalibrationState {
+  /** measured travel per slot, raw wire units (0/absent = never bottomed out) */
+  values: Map<number, number>
+  /** raw value counted as "measured to the bottom" (see calibrationDoneRaw) */
+  doneRaw: number
+}
+
+/** One drawn key: the shapes whose colour changes, plus the cap box the
+ *  calibration fill has to grow inside of. */
+interface CapParts {
+  g: SVGGElement
+  fill: SVGRectElement | SVGCircleElement
+  dot: SVGCircleElement
+  led: SVGCircleElement
+  /** grows from the bottom of the cap while a calibration pass runs */
+  cal: SVGRectElement | null
+  capY: number
+  capH: number
 }
 
 /** Render the 5075 SVG from keymap geometry. Keys are clickable groups
@@ -78,7 +101,7 @@ export function renderKeyboard(
   defs.append(sheen)
   svg.append(defs)
 
-  const groups = new Map<number, { g: SVGGElement; fill: SVGRectElement | SVGCircleElement; dot: SVGCircleElement; led: SVGCircleElement }>()
+  const groups = new Map<number, CapParts>()
   for (const k of drawn) {
     const g = document.createElementNS(SVG_NS, 'g')
     g.setAttribute('class', 'key')
@@ -139,6 +162,22 @@ export function renderKeyboard(
       g.append(edge)
     }
 
+    // calibration fill: lives above the cap, below the legend, same rounded box
+    const capY = (k.y ?? 0) + 1
+    const capH = (k.h ?? 0) - 4
+    let cal: SVGRectElement | null = null
+    if (!k.knob) {
+      cal = document.createElementNS(SVG_NS, 'rect')
+      cal.setAttribute('x', String((k.x ?? 0) + 2))
+      cal.setAttribute('y', String(capY + capH))
+      cal.setAttribute('width', String((k.w ?? 0) - 4))
+      cal.setAttribute('height', '0')
+      cal.setAttribute('rx', '4')
+      cal.setAttribute('class', 'calib')
+      cal.setAttribute('fill', '#39b57a')
+      g.append(cal)
+    }
+
     const label = document.createElementNS(SVG_NS, 'text')
     label.setAttribute('x', String((k.x ?? 0) + 4))
     label.setAttribute('y', String((k.y ?? 0) + 12))
@@ -178,7 +217,7 @@ export function renderKeyboard(
       }
     })
     svg.append(g)
-    groups.set(k.slot, { g, fill: shape, dot, led })
+    groups.set(k.slot, { g, fill: shape, dot, led, cal, capY, capH })
   }
 
   // heat legend: short travel (hot) -> long travel (slate), 0.10..3.40 mm
@@ -236,33 +275,58 @@ export function renderKeyboard(
   let stepRef = 200
   let colors = new Map<number, number>()
   let lit = true
+  let calib: CalibrationState | null = null
 
   const toHex = (n: number) => '#' + n.toString(16).padStart(6, '0')
   const IDLE_FILL = '#1b242b'
+  // calibration palette: unpressed, pressed but not bottomed out, measured
+  const CAL_TODO = '#4a2323'
+  const CAL_PART = '#8a5a2a'
+  const CAL_DONE = '#2c7f57'
+
   function repaint() {
     for (const k of drawn) {
       const el = groups.get(k.slot)!
-      if (mode === 'picture') {
+      const raw = triggerRef[k.slot] ?? 0
+      if (calib) {
+        const measured = calib.values.get(k.slot) ?? 0
+        const frac = calib.doneRaw > 0 ? Math.min(1, measured / calib.doneRaw) : 0
+        el.fill.setAttribute('fill', measured <= 0 ? CAL_TODO : frac >= 1 ? CAL_DONE : CAL_PART)
+        el.fill.dataset.empty = measured > 0 ? 'false' : 'true'
+        if (el.cal) {
+          const h = Math.round(frac * el.capH)
+          el.cal.setAttribute('height', String(h))
+          el.cal.setAttribute('y', String(el.capY + el.capH - h))
+          el.cal.setAttribute('opacity', frac >= 1 ? '0.85' : '0.55')
+        }
+      } else if (mode === 'picture') {
         el.fill.setAttribute('fill', toHex(colors.get(k.slot) ?? 0))
       } else {
         // raw 0 means "no reading yet" (device not connected / no REPORT_ALL yet).
         // Painting it as a travel value would claim a minimum actuation everywhere.
-        const raw = triggerRef[k.slot] ?? 0
         el.fill.setAttribute('fill', raw > 0 ? colorForTravel(raw, stepRef * 0.1, stepRef * 3.4) : IDLE_FILL)
         el.fill.dataset.empty = raw > 0 ? 'false' : 'true'
       }
       const v = el.g.querySelector('.val')!
-      const raw = triggerRef[k.slot] ?? 0
-      v.textContent = raw > 0 && mode === 'travel' ? fmtMm(raw, stepRef) : ''
-      el.dot.style.opacity = rtRef !== undefined && isCustomRt(rtRef[k.slot] ?? 0) ? '1' : '0'
+      const measured = calib?.values.get(k.slot) ?? 0
+      v.textContent = calib
+        ? measured > 0
+          ? fmtMm(measured, stepRef)
+          : ''
+        : raw > 0 && mode === 'travel'
+          ? fmtMm(raw, stepRef)
+          : ''
+      el.dot.style.opacity =
+        !calib && rtRef !== undefined && isCustomRt(rtRef[k.slot] ?? 0) ? '1' : '0'
       // a lit dot per key is only meaningful when we know the per-key colour
       const color = colors.get(k.slot) ?? 0
-      el.led.style.opacity = lit && mode === 'picture' && color > 0 ? '1' : '0'
+      el.led.style.opacity = !calib && lit && mode === 'picture' && color > 0 ? '1' : '0'
       if (mode === 'picture') el.led.setAttribute('fill', toHex(color))
     }
-    // the heat scale is only honest once at least one key actually reports
+    // the heat scale is only honest once at least one key actually reports,
+    // and it describes travel config, not measured travel: out during a pass
     const reading = drawn.some((k) => (triggerRef[k.slot] ?? 0) > 0)
-    legend.style.display = mode === 'travel' && reading ? '' : 'none'
+    legend.style.display = !calib && mode === 'travel' && reading ? '' : 'none'
   }
 
   return {
@@ -310,6 +374,10 @@ export function renderKeyboard(
     },
     setLightsEnabled(on) {
       lit = on
+      repaint()
+    },
+    setCalibration(cal) {
+      calib = cal
       repaint()
     },
   }

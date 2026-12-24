@@ -55,6 +55,15 @@ export class MagnetismMockTransport implements FeatureTransport {
   private macroPages = new Map<number, Uint8Array[]>()
   /** layer matrices, seeded from the factory matrix */
   private keyMatrices = new Map<number, Uint8Array>()
+  /** 0x04: the profile the board is running */
+  private profile = 0
+  /** travel calibration: armed by 0x1e, measured values land in parameter 254 */
+  private calibArmed = false
+  private calibDone = 0
+  /** keys measured per calibration read (0 = the mock never measures by itself) */
+  private calibStep = 0
+  /** the RF domain answers 0xC5; 0 would mean "no second firmware here" */
+  private rfVersion = 1043
   /** responses queued at send time, so concurrent reads get their own reply */
   private queue: Uint8Array[] = []
 
@@ -77,6 +86,49 @@ export class MagnetismMockTransport implements FeatureTransport {
     this.mem.set(param, b)
   }
 
+  /** Play the part of a hand pressing keys: while the calibration pass is armed,
+   *  every read of parameter 254 measures `step` more slots. Without this the
+   *  demo board has a calibration screen that never moves. */
+  simulateCalibrationPresses(step = 6): void {
+    this.calibStep = step
+  }
+
+  /** Keys are measured in slot order; two of them stop short of the threshold so
+   *  the "not bottomed out yet" colour is reachable without hardware. */
+  private advanceCalibration(): void {
+    const store = this.bytes(254)
+    const total = Math.floor(store.length / this.width(254))
+    const to = Math.min(total, this.calibDone + this.calibStep)
+    for (let i = this.calibDone; i < to; i++) {
+      const raw = i === 42 || i === 78 ? 140 : 300 + ((i * 29) % 64)
+      store[i * 2] = raw & 0xff
+      store[i * 2 + 1] = raw >> 8
+    }
+    this.calibDone = to
+  }
+
+  private armCalibration(on: boolean): void {
+    this.calibArmed = on
+    if (!on) return
+    // a fresh pass starts from an empty measurement, like the device does
+    this.mem.set(254, new Uint8Array(this.slots * this.width(254)))
+    this.calibDone = 0
+  }
+
+  /** SET_RESERT: everything the board remembers of its own accord is gone. */
+  private restoreFactory(): void {
+    this.mem.clear()
+    this.pic.fill(0)
+    this.led = new Uint8Array([0x87, 1, 2, 4, 1, 0x04, 0xff, 0x00])
+    this.kbOpt = new Uint8Array([0x89, 0, 0, 0, 0, 0])
+    this.sleep = [120, 120, 780, 780]
+    this.rateEnum = 0
+    this.macroPages.clear()
+    this.keyMatrices.clear()
+    this.profile = 0
+    this.armCalibration(false)
+  }
+
   private bytes(param: number): Uint8Array {
     let b = this.mem.get(param)
     if (!b) {
@@ -88,6 +140,19 @@ export class MagnetismMockTransport implements FeatureTransport {
 
   async sendFeature(data: Uint8Array): Promise<void> {
     this.sent.push(new Uint8Array(data))
+    if (data[0] === 0x04) {
+      this.profile = data[1]!
+      return
+    }
+    if (data[0] === 0x01) {
+      this.restoreFactory()
+      return
+    }
+    if (data[0] === 0x1c) return // min-travel pass: nothing of its own to store
+    if (data[0] === 0x1e) {
+      this.armCalibration(data[1]! !== 0)
+      return
+    }
     if (data[0] === 0x0b) {
       // macro chunk: [0b, slot, page, 56, last] + 56 B at byte 8
       const pages = this.macroPages.get(data[1]!) ?? Array.from({ length: 5 }, () => new Uint8Array(56))
@@ -163,13 +228,16 @@ export class MagnetismMockTransport implements FeatureTransport {
    *  second command sent before the first is read still gets its own reply
    *  (mirrors the device, which answers requests in order). */
   private queueReply(data: Uint8Array): void {
-    const GETS = [0xe5, 0x8f, 0x84, 0x87, 0x89, 0x91, 0x8a, 0x8b, 0x83, 0x8c]
+    const GETS = [0xe5, 0x8f, 0x84, 0x87, 0x89, 0x91, 0x8a, 0x8b, 0x83, 0x8c, 0xc5]
     if (!GETS.includes(data[0]!)) return
     this.queue.push(this.computeResponse(data))
   }
 
   private computeResponse(req: Uint8Array): Uint8Array {
     const out = new Uint8Array(64)
+    // one read *pass* (page 0 of four) stands for one round of pressing keys
+    if (req[0] === 0xe5 && req[1] === 254 && req[3] === 0 && this.calibArmed && this.calibStep > 0)
+      this.advanceCalibration()
     if (req[0] === 0xe5) {
       const param = req[1]!
       const page = req[3]!
@@ -183,7 +251,12 @@ export class MagnetismMockTransport implements FeatureTransport {
     }
     if (req[0] === 0x84) {
       out[0] = 0x84
-      out[1] = 0
+      out[1] = this.profile
+    }
+    if (req[0] === 0xc5) {
+      out[0] = 0xc5
+      out[1] = this.rfVersion & 0xff
+      out[2] = this.rfVersion >> 8
     }
     if (req[0] === 0x87) out.set(this.led, 0)
     if (req[0] === 0x89) out.set(this.kbOpt, 0)

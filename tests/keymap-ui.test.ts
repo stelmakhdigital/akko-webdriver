@@ -28,11 +28,15 @@ function otherLayer(): Uint8Array {
 interface Calls {
   loaded: number[]
   focused: Array<number[] | null>
+  /** every quad the panel asked the board to store, in write order */
+  applied: Array<{ layer: number; slot: number; quad: number[] }>
+  activated: number[]
 }
 
-function mount(layers: Map<number, Uint8Array>, ready = true) {
+function mount(layers: Map<number, Uint8Array>, ready = true, active = 0) {
   document.body.innerHTML = '<section id="keymap"></section>'
-  const calls: Calls = { loaded: [], focused: [] }
+  const calls: Calls = { loaded: [], focused: [], applied: [], activated: [] }
+  let running = active
   const hooks: KeymapHooks = {
     ready: () => ready,
     load: async (layer) => {
@@ -41,8 +45,15 @@ function mount(layers: Map<number, Uint8Array>, ready = true) {
       if (!m) throw new Error(`no layer ${layer}`)
       return new Uint8Array(m)
     },
-    apply: async () => undefined,
+    apply: async (layer, slot, quad) => {
+      calls.applied.push({ layer, slot, quad: [...quad] })
+    },
     focusGroup: (slots) => calls.focused.push(slots ? [...slots] : null),
+    activeProfile: () => running,
+    setActiveProfile: async (index) => {
+      calls.activated.push(index)
+      running = index
+    },
   }
   const panel = createKeymapPanel(document.getElementById('keymap')!, hooks)
   const q = <T extends HTMLElement>(sel: string) =>
@@ -183,5 +194,72 @@ describe('layer comparison', () => {
     await flush()
     expect(q('[data-cmpout]').querySelectorAll('p.audit-row:not(.head)')).toHaveLength(12)
     expect(q('[data-cmpout]').textContent).toMatch(/и ещё \d+/)
+  })
+})
+
+describe('active layer and knob presets', () => {
+  it('names the layer the board is answering from', () => {
+    const { q } = mount(new Map([[0, new Uint8Array(FACTORY_MATRIX)]]), true, 2)
+    expect(q('[data-active]').textContent).toBe('Активный слой: 2')
+    expect(q('[data-active]').dataset.on).toBe('true')
+  })
+
+  it('offers to switch only to another layer', async () => {
+    const { calls, panel, q } = mount(new Map([[0, new Uint8Array(FACTORY_MATRIX)], [1, new Uint8Array(FACTORY_MATRIX)]]), true, 0)
+    q<HTMLSelectElement>('[data-layer]').value = '1'
+    await panel.load()
+    const btn = q<HTMLButtonElement>('[data-activate]')!
+    expect(btn.disabled).toBe(false)
+    expect(btn.textContent).toContain('Сделать активным: 1')
+    btn.click()
+    await flush()
+    expect(calls.activated).toEqual([1])
+    expect(q('[data-msg]').textContent).toMatch(/отвечает со слоя 1/)
+  })
+
+  it('leaves the switch alone without a board', () => {
+    const { calls, q } = mount(new Map([[0, new Uint8Array(FACTORY_MATRIX)]]), false, 0)
+    const btn = q<HTMLButtonElement>('[data-activate]')!
+    expect(btn.disabled).toBe(true)
+    btn.click()
+    expect(calls.activated).toEqual([])
+    expect(q('[data-msg]').textContent).toBe('')
+  })
+
+  it('writes the volume preset across the three knob slots', async () => {
+    const { calls, q } = mount(new Map([[0, new Uint8Array(FACTORY_MATRIX)]]))
+    const volume = Array.from(document.querySelectorAll<HTMLButtonElement>('#keymap [data-knobpresets] button'))
+      .find((b) => b.textContent === 'Громкость')!
+    volume.click()
+    await flush()
+    expect(calls.applied.map((a) => a.slot)).toEqual([90, 91, 92])
+    expect(calls.applied.map((a) => a.quad)).toEqual([
+      [3, 0, 234, 0],
+      [3, 0, 233, 0],
+      [3, 0, 232, 0],
+    ])
+    expect(q('[data-msg]').textContent).toMatch(/Крутилка: Громкость/)
+  })
+
+  it('writes the media transport preset', async () => {
+    const { calls, q } = mount(new Map([[0, new Uint8Array(FACTORY_MATRIX)]]))
+    const tracks = Array.from(document.querySelectorAll<HTMLButtonElement>('#keymap [data-knobpresets] button'))
+      .find((b) => b.textContent === 'Треки')!
+    tracks.click()
+    await flush()
+    expect(calls.applied.map((a) => a.quad)).toEqual([
+      [3, 0, 198, 0],
+      [3, 0, 197, 0],
+      [3, 0, 205, 0],
+    ])
+    expect(q('[data-msg]').textContent).toMatch(/Треки/)
+  })
+
+  it('refuses a preset without a board', () => {
+    const { calls, q } = mount(new Map([[0, new Uint8Array(FACTORY_MATRIX)]]), false)
+    const volume = document.querySelector<HTMLButtonElement>('#keymap [data-knobpresets] button')!
+    volume.click()
+    expect(calls.applied).toEqual([])
+    expect(q('[data-msg]').textContent).toMatch(/Подключите/)
   })
 })

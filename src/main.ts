@@ -5,7 +5,7 @@ import '@fontsource/ibm-plex-sans-condensed/700.css'
 import '@fontsource/ibm-plex-mono/400.css'
 import '@fontsource/ibm-plex-mono/500.css'
 import '@fontsource/ibm-plex-mono/600.css'
-import { AkkoClient, MagnetParam, magnetStepMultiplier } from './protocol/client'
+import { AkkoClient, MagnetParam, calibrationDoneRaw, magnetStepMultiplier } from './protocol/client'
 import { MagnetismMockTransport } from './device/mock'
 import { LoggingTransport, WebHidTransport, hidFingerprint } from './protocol/transport'
 import { bridgeCandidates, discoverBridge, HttpHidTransport, probeBridge,
@@ -13,6 +13,7 @@ import { bridgeCandidates, discoverBridge, HttpHidTransport, probeBridge,
 import { renderKeyboard } from './ui/keyboard'
 import { createEditor } from './ui/editor'
 import { createSocdPanel, type SnapPair } from './ui/socd'
+import { createCalibrationPanel } from './ui/calibration'
 import { createLightPanel } from './ui/light'
 import { createSystemPanel } from './ui/system'
 import { createMacroPanel } from './ui/macro'
@@ -66,6 +67,11 @@ const EDIT_PARAMS = TRAVEL_PARAMS
 interface DeviceState {
   client: AkkoClient
   stepMult: number
+  /** main MCU version (0x8f) and the 2.4 GHz domain (0xC5), when it answers */
+  fwVersion: number
+  rfVersion?: number
+  /** profile the board is running (0x84) */
+  profile: number
   /** raw u16 arrays per MagnetParam, length 32*MAGNET_PAGES */
   live: Record<number, Uint16Array>
   pairs: SnapPair[]
@@ -131,6 +137,10 @@ function pickKey(key: KeyDef) {
   if (activeTab === 'light') light.paintGroup()
 }
 
+/** The slots the deck draws: the calibration counter cannot count keys that are
+ *  not on the board. Defined here because panels paint at creation time. */
+const visibleSlots = KEYMAP.filter((k) => k.x !== null).map((k) => k.slot)
+
 const view = renderKeyboard($('keyboard'), pickKey)
 const editor = createEditor($('editor'), {
   ready: () => state !== null,
@@ -164,6 +174,31 @@ cmBtn.addEventListener('click', () => {
   view.setColorMode(picMode ? 'picture' : 'travel')
   cmBtn.textContent = picMode ? 'Картинка' : 'Ход'
   cmBtn.setAttribute('aria-pressed', String(picMode))
+})
+
+/**
+ * Travel calibration. The board records the deepest travel it sees while the
+ * maximum pass is armed, so the panel owns a device mode: the page must be able
+ * to disarm it from anywhere (see `pagehide` next to the live-travel switch).
+ */
+const calibPanel = createCalibrationPanel($('calib'), {
+  ready: () => state !== null,
+  doneRaw: () => calibrationDoneRaw(state?.fwVersion ?? 0),
+  visible: () => visibleSlots,
+  setMin: async (on) => {
+    if (!state) throw new Error('нет устройства')
+    await state.client.setTravelCalibrationMin(on)
+  },
+  setMax: async (on) => {
+    if (!state) throw new Error('нет устройства')
+    await state.client.setTravelCalibrationMax(on)
+  },
+  read: () => {
+    if (!state) throw new Error('нет устройства')
+    return state.client.getMeasuredTravel()
+  },
+  // a running pass keeps painting: only the calibration tab may colour the caps
+  paint: (cal) => view.setCalibration(activeTab === 'calib' ? cal : null),
 })
 
 const socd = createSocdPanel($('socd'), {
@@ -251,6 +286,14 @@ const system = createSystemPanel($('system'), {
     $('rate').textContent = ok ? `${hz >= 1000 ? hz / 1000 + 'k' : hz} Гц` : '—'
     return ok
   },
+  firmware: () => (state ? { main: state.fwVersion, rf: state.rfVersion } : undefined),
+  /** After a factory reset nothing on screen may keep claiming the old config,
+   *  so the whole read path runs again from scratch. */
+  reset: async () => {
+    if (!state) throw new Error('нет устройства')
+    await state.client.resetFactory()
+    await connect({ reconnectOnly: true, silent: true })
+  },
 })
 
 const macro = createMacroPanel($('macro'), {
@@ -280,6 +323,13 @@ const keymapPanel = createKeymapPanel($('keymap'), {
   apply: (layer, slot, quad) => {
     if (!state) throw new Error('нет устройства')
     return state.client.setKeyMatrixQuad(layer, slot, quad)
+  },
+  activeProfile: () => state?.profile ?? -1,
+  setActiveProfile: async (index) => {
+    if (!state) throw new Error('нет устройства')
+    state.profile = await state.client.setActiveProfile(index)
+    $('profile').textContent = String(state.profile)
+    keymapPanel.repaintProfile()
   },
 })
 
@@ -319,6 +369,10 @@ function activateTab(btn: HTMLButtonElement, focus = false) {
   if (activeTab === 'light') light.paintGroup()
   else if (activeTab === 'keymap') keymapPanel.repaintFocus()
   else refreshFilter()
+  // the calibration colours describe a measurement, not the actuation config:
+  // they own the keycaps only while that tab is what the person is looking at
+  if (activeTab === 'calib') calibPanel.repaint()
+  else view.setCalibration(null)
 }
 for (const [i, b] of tabButtons.entries()) {
   b.addEventListener('click', () => activateTab(b))
@@ -520,8 +574,13 @@ const LIVE_STORE = 'akko.live-travel'
  *  may stop typing until the mode is switched off, so leaving the page must not
  *  leave it armed. The choice itself stays in storage: a reload re-arms it. */
 window.addEventListener('pagehide', () => {
-  if (DEMO || !state || localStorage.getItem(LIVE_STORE) !== '1') return
-  void state.client.releaseKeyMagnetismReport().catch(() => undefined)
+  if (DEMO || !state) return
+  if (localStorage.getItem(LIVE_STORE) === '1')
+    void state.client.releaseKeyMagnetismReport().catch(() => undefined)
+  if (calibPanel.isArmed()) {
+    calibPanel.release()
+    void state.client.releaseTravelCalibration().catch(() => undefined)
+  }
 })
 
 /** Active bridge address ('' = plain WebHID on this computer). */
@@ -558,6 +617,8 @@ function makeDemoClient(): AkkoClient {
   t.setInitial(MagnetParam.Deadzone, varied(10, 20))
   const snap = new Uint16Array(128).fill(0xffff)
   t.setInitial(MagnetParam.Snap, snap)
+  // a demo calibration has to move, or the screen reads as broken hardware
+  t.simulateCalibrationPresses()
   return new AkkoClient(t)
 }
 
@@ -708,7 +769,13 @@ async function attach(kb: AkkoClient) {
     const step = magnetStepMultiplier(i.fwVersion)
     $('model').textContent = `${i.modelId} — 5075 V5 HE TMR (ry1049es)`
     $('fw').textContent = `v${i.fwVersion} · шаг ${1 / step} мм`
-    $('profile').textContent = String(await kb.getActiveProfile())
+    const profile = await kb.getActiveProfile().catch(() => -1)
+    $('profile').textContent = profile >= 0 ? String(profile) : '—'
+    // the RF domain answers 0xC5 only on boards with a second firmware, and an
+    // unsupported read answers nothing at all: silence here is a fact, not a bug
+    const rfVersion = await kb.getRFVersion()
+    $('rf').hidden = rfVersion === undefined
+    $('rf').textContent = rfVersion === undefined ? '—' : `rf v${rfVersion}`
     const rate = await kb.getReportRate().catch(() => 0)
     $('rate').textContent = rate ? `${rate >= 1000 ? rate / 1000 + 'k' : rate} Гц` : '—'
     $('diag').hidden = false
@@ -720,7 +787,20 @@ async function attach(kb: AkkoClient) {
     const pic = await kb.getLightPicBytes()
     const kbOpt = await kb.getKbOption().catch(() => undefined)
     const sleep = await kb.getSleepTime().catch(() => undefined)
-    state = { client: kb, stepMult: step, live, pairs, light: lightSetting, pic, kbOpt, sleep, rate }
+    state = {
+      client: kb,
+      stepMult: step,
+      fwVersion: i.fwVersion,
+      rfVersion,
+      profile,
+      live,
+      pairs,
+      light: lightSetting,
+      pic,
+      kbOpt,
+      sleep,
+      rate,
+    }
     setLinked(true)
     view.update(live[MagnetParam.Trigger]!, step, live[MagnetParam.RtTrigger])
     refreshFilter()
@@ -910,6 +990,8 @@ function setLinked(on: boolean) {
     $('fw').textContent = '—'
     $('profile').textContent = '—'
     $('rate').textContent = '—'
+    $('rf').hidden = true
+    view.setCalibration(null)
   }
 }
 
@@ -1043,6 +1125,8 @@ function repaintFromState() {
   if (state.light) light.show(state.light)
   view.setLightsEnabled(state.light?.type !== 'LightOff')
   system.show(state.kbOpt, state.sleep, state.rate)
+  keymapPanel.repaintProfile()
+  $('profile').textContent = state.profile >= 0 ? String(state.profile) : '—'
   refreshInspector()
   const shown = KEYMAP.find((k) => k.slot === (view.currentSlot() ?? -1))
   if (shown) editor.show(shown, state.stepMult)

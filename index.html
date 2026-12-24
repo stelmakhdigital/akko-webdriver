@@ -297,6 +297,32 @@
       .colorline .fld { margin: 0; }
       .colorline .chk { margin-bottom: 8px; }
       .swatches { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; } .swatches button { width: 28px; height: 28px; min-height: 0; padding: 0; border: 2px solid var(--line-strong); border-radius: 50%; } .swatches button[aria-pressed=true] { border-color: var(--text); box-shadow: 0 0 0 3px var(--accent-soft); }
+      .kb .calib { pointer-events: none; }
+      #calib .calib-meter { height: 10px; max-width: 420px; margin: 16px 0 0; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-hover); overflow: hidden; }
+      #calib .calib-meter i { display: block; height: 100%; width: 0; background: var(--ok); transition: width .2s ease-out; }
+      #calib .calib-meter[data-on="true"] i { box-shadow: 0 0 0 1px rgba(101,211,154,.35); }
+      #calib .calib-count { margin: 8px 0 0; color: var(--muted); font: .78rem var(--font-mono); }
+      #calib .calib-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 18px 0 0; padding: 0; list-style: none; }
+      #calib .calib-legend li { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .8rem; }
+      #calib .calib-legend li::before { content: ""; width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--line-strong); }
+      #calib .sw-todo::before { background: #4a2323; }
+      #calib .sw-part::before { background: #8a5a2a; }
+      #calib .sw-done::before { background: #2c7f57; }
+      #keymap .profilebox { display: flex; align-items: end; gap: 8px; margin-bottom: 2px; }
+      #keymap .profile-chip { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-raised); color: var(--faint); font: .72rem var(--font-mono); white-space: nowrap; }
+      #keymap .profile-chip[data-on="true"] { color: var(--accent); border-color: var(--accent-soft); }
+      #keymap .profilebox button { min-height: 34px; padding: 6px 11px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface-raised); color: var(--text); font-size: .82rem; }
+      #keymap .profilebox button:hover:not(:disabled) { border-color: var(--accent); }
+      #keymap .profilebox button:disabled { opacity: .5; }
+      #keymap .presets { margin: 0 0 10px; }
+      #keymap .presets button { min-height: 32px; padding: 5px 11px; font-size: .82rem; }
+      #system .readout { display: grid; gap: 8px; margin: 0 0 4px; }
+      #system .readout div { display: flex; justify-content: space-between; gap: 10px; }
+      #system .readout dt { color: var(--muted); font-size: .8rem; }
+      #system .readout dd { margin: 0; color: var(--muted); font: .72rem var(--font-mono); }
+      #system .servicerow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; }
+      #system .servicerow .hint { margin: 0; }
+      #system .btn.danger[aria-confirm="true"] { color: var(--accent-ink); background: var(--err); border-color: var(--err); font-weight: 600; }
       .preview { height: 12px; max-width: 320px; margin-top: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-hover); }
       #light .master { margin-bottom: 16px; }
       #light .picfill { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
@@ -371,7 +397,7 @@
         </div>
         <div class="statusline">
           <span id="status" aria-live="polite">Не подключено</span>
-          <div class="chips" id="chips" tabindex="0" aria-label="Состояние устройства"><span id="model">не подключено</span><span id="fw">—</span><span id="profile">—</span><span id="rate">—</span></div>
+          <div class="chips" id="chips" tabindex="0" aria-label="Состояние устройства"><span id="model">не подключено</span><span id="fw">—</span><span id="rf" hidden>—</span><span id="profile">—</span><span id="rate">—</span></div>
         </div>
       </header>
       <main class="app-grid">
@@ -379,6 +405,7 @@
           <section class="side-section"><p class="side-label">Настройка</p>
             <nav class="tabs" role="tablist" aria-label="Разделы настройки">
               <button role="tab" id="tab-editor" aria-controls="editor" aria-selected="true" data-tab="editor">Ход клавиш</button>
+              <button role="tab" id="tab-calib" aria-controls="calib" aria-selected="false" tabindex="-1" data-tab="calib">Калибровка</button>
               <button role="tab" id="tab-socd" aria-controls="socd" aria-selected="false" tabindex="-1" data-tab="socd">SOCD / Snap</button>
               <button role="tab" id="tab-light" aria-controls="light" aria-selected="false" tabindex="-1" data-tab="light">Подсветка</button>
               <button role="tab" id="tab-system" aria-controls="system" aria-selected="false" tabindex="-1" data-tab="system">Система</button>
@@ -423,6 +450,7 @@
           </section>
           <div class="deck">
             <section class="card" id="editor" role="tabpanel" aria-labelledby="tab-editor"></section>
+            <section class="card" id="calib" role="tabpanel" aria-labelledby="tab-calib" hidden></section>
             <section class="card" id="socd" role="tabpanel" aria-labelledby="tab-socd" hidden></section>
             <section class="card" id="light" role="tabpanel" aria-labelledby="tab-light" hidden></section>
             <section class="card" id="system" role="tabpanel" aria-labelledby="tab-system" hidden></section>

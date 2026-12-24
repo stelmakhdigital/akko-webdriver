@@ -2,6 +2,13 @@ import type { KbOption, SleepTime } from '../protocol/client'
 import { setHint } from './model'
 import { REPORT_RATES } from '../protocol/client'
 
+export interface FirmwareVersions {
+  /** main MCU, from 0x8f */
+  main: number
+  /** 2.4 GHz domain, from 0xC5; undefined when the board has none */
+  rf?: number
+}
+
 export interface SystemHooks {
   ready: () => boolean
   option: () => KbOption | undefined
@@ -10,6 +17,10 @@ export interface SystemHooks {
   setOption: (o: KbOption) => Promise<void>
   setSleep: (s: SleepTime) => Promise<void>
   setRate: (hz: number) => Promise<boolean>
+  /** firmware versions the board reported, empty before a connection */
+  firmware: () => FirmwareVersions | undefined
+  /** SET_RESERT: the board forgets travel, colour, macros and remaps */
+  reset: () => Promise<void>
 }
 
 const opts = (from: number, to: number, step = 1) => {
@@ -48,7 +59,18 @@ export function createSystemPanel(host: HTMLElement, h: SystemHooks) {
         ${sleepRow('sleepBt', 'Сон · BT', 1, 60)}
         ${sleepRow('deepBt', 'Глубокий сон · BT', 10, 60)}
         <div class="btns"><button data-sleepapply>Применить сон</button></div>
+        <div class="grp-title">Прошивки</div>
+        <dl class="readout">
+          <div><dt>Основной контроллер</dt><dd data-fw-main>—</dd></div>
+          <div><dt>Радиомодуль</dt><dd data-fw-rf>—</dd></div>
+        </dl>
       </div>
+    </div>
+    <div class="grp-title">Обслуживание</div>
+    <div class="servicerow">
+      <p class="hint">Сброс вернёт ход, подсветку, макросы и назначения клавиш к заводским.
+        Снимок JSON стоит скачать до этого.</p>
+      <button class="btn danger" data-reset disabled>Сбросить к заводским</button>
     </div>
     <div class="hint" data-msg></div>
   `
@@ -61,6 +83,10 @@ export function createSystemPanel(host: HTMLElement, h: SystemHooks) {
   const s24 = q<HTMLSelectElement>('[data-sleep24]')!
   const sBt = q<HTMLSelectElement>('[data-sleepBt]')!
   const sDeep = q<HTMLSelectElement>('[data-deepBt]')!
+  const fwMain = q('[data-fw-main]')!
+  const fwRf = q('[data-fw-rf]')!
+  const resetBtn = q<HTMLButtonElement>('[data-reset]')!
+  let resetTimer = 0
 
   for (const r of REPORT_RATES) {
     const o = document.createElement('option')
@@ -75,7 +101,18 @@ export function createSystemPanel(host: HTMLElement, h: SystemHooks) {
     rtstab.append(o)
   }
 
+  const disarmReset = () => {
+    window.clearTimeout(resetTimer)
+    resetBtn.removeAttribute('aria-confirm')
+    resetBtn.textContent = 'Сбросить к заводским'
+  }
+
   const show = (o?: KbOption, s?: SleepTime, rate?: number) => {
+    const fw = h.firmware()
+    fwMain.textContent = fw ? `v${fw.main}` : '—'
+    fwRf.textContent = fw ? (fw.rf === undefined ? 'нет данных' : `v${fw.rf}`) : '—'
+    resetBtn.disabled = !h.ready()
+    if (!h.ready()) disarmReset()
     if (o) {
       winlock.checked = o.winLock
       wasd.checked = o.wasdSwap
@@ -131,6 +168,31 @@ export function createSystemPanel(host: HTMLElement, h: SystemHooks) {
     }, 'Таймеры сна записаны ✓'),
   )
 
+  /** Two clicks, and the first one says what burns; the button releases itself
+   *  after 6 s so a forgotten arm cannot fire later. */
+  resetBtn.addEventListener('click', async () => {
+    if (!h.ready()) return
+    if (!resetBtn.hasAttribute('aria-confirm')) {
+      resetBtn.setAttribute('aria-confirm', 'true')
+      resetBtn.textContent = 'Подтвердите: всё станет заводским'
+      setHint(msg, 'Второе нажатие сбросит клавиатуру сразу; кнопка отпустит через 6 с.', 'warn')
+      window.clearTimeout(resetTimer)
+      resetTimer = window.setTimeout(disarmReset, 6000)
+      return
+    }
+    disarmReset()
+    resetBtn.disabled = true
+    setHint(msg, 'Сбрасываю клавиатуру…', 'busy')
+    try {
+      await h.reset()
+      setHint(msg, 'Клавиатура сброшена к заводским ✓ Перечитываю настройки.', 'ok')
+    } catch (e) {
+      setHint(msg, `Сброс не дошёл: ${e instanceof Error ? e.message : e}`, 'err')
+    } finally {
+      resetBtn.disabled = !h.ready()
+    }
+  })
+
   show(h.option(), h.sleep(), h.rate())
-  return { show }
+  return { show, disarmReset }
 }

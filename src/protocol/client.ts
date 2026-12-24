@@ -7,6 +7,9 @@ import type { FeatureTransport } from './transport'
 
 const REPORT_LEN = 64
 
+/** parameter 254 is read over the same four 64-byte pages as the travel params */
+const MAGNET_CAL_PAGES = 4
+
 /** SET_MAGNETISM_REPOR: arm/disarm the analog travel stream (input report 0x05). */
 function magnetismReportFrame(on: boolean): Uint8Array {
   const f = new Uint8Array(REPORT_LEN)
@@ -38,6 +41,8 @@ export interface SleepTime {
 
 export class AkkoClient {
   static readonly REPORT_RATES = REPORT_RATES
+  /** device 3800 keeps four profiles (official DB: layer: 4) */
+  static readonly PROFILES = 4
   constructor(private t: FeatureTransport) {}
 
   /** Send a request and read back the reply (retry while the device
@@ -75,8 +80,46 @@ export class AkkoClient {
     }
   }
 
+  /** 2.4 GHz domain firmware (0xC5: e[2]<<8|e[1]). The board answers an all-zero
+   *  report when it has no RF domain, so a missing version is not a failure. */
+  async getRFVersion(): Promise<number | undefined> {
+    try {
+      const r = await this.command(CMD.GET_RF_VERSION)
+      const v = (r[2]! << 8) | r[1]!
+      return v === 0 ? undefined : v
+    } catch {
+      return undefined
+    }
+  }
+
   async getActiveProfile(): Promise<number> {
     return (await this.command(CMD.GET_PROFILE))[1]!
+  }
+
+  /** Switch the profile the board runs (0x04 [index]); the board answers nothing
+   *  to the write, so the read-back of 0x84 is the only proof it took. */
+  async setActiveProfile(index: number, { settleMs = 400 }: { settleMs?: number } = {}): Promise<number> {
+    if (!Number.isInteger(index) || index < 0 || index > AkkoClient.PROFILES - 1)
+      throw new Error(`profile ${index} out of range 0..${AkkoClient.PROFILES - 1}`)
+    const f = new Uint8Array(REPORT_LEN)
+    f[0] = CMD.SET_PROFILE
+    f[1] = index
+    applyChecksum(f, Checksum.BIT7)
+    await this.t.sendFeature(f)
+    await new Promise((r) => setTimeout(r, settleMs))
+    const back = await this.getActiveProfile()
+    if (back !== index) throw new Error(`profile verify failed: board runs ${back}, wanted ${index}`)
+    return back
+  }
+
+  /** Factory reset (SET_RESERT): the board forgets travel, colour, macros and
+   *  remaps of its own accord. There is no reply to check — re-read everything. */
+  async resetFactory({ settleMs = 2000 }: { settleMs?: number } = {}): Promise<void> {
+    const f = new Uint8Array(REPORT_LEN)
+    f[0] = CMD.SET_RESERT
+    applyChecksum(f, Checksum.BIT7)
+    await this.t.sendFeature(f)
+    await new Promise((r) => setTimeout(r, settleMs))
   }
 
   async getLedParam(): Promise<Uint8Array> {
@@ -394,6 +437,46 @@ export class AkkoClient {
     await send.call(this.t, magnetismReportFrame(false))
   }
 
+  // --- travel calibration (行程校准) ---
+  //
+  // The official sequence (295b1b1f.js setJiaoZhunKaiGuan) is: min-travel
+  // calibration on, wait, min off, then maximum-travel calibration on. From that
+  // moment the board records, in parameter 254, the deepest travel it saw on
+  // every key, and a plain 0xe5 read is what publishes it. Turning the max pass
+  // off is the only thing that stops the recording, so it has to happen even
+  // when the page is going away.
+
+  private calFrame(cmd: Cmd, on: boolean): Uint8Array {
+    const f = new Uint8Array(REPORT_LEN)
+    f[0] = cmd
+    f[1] = on ? 1 : 0
+    applyChecksum(f, Checksum.BIT7)
+    return f
+  }
+
+  async setTravelCalibrationMin(on: boolean, { settleMs = 200 }: { settleMs?: number } = {}): Promise<void> {
+    await this.t.sendFeature(this.calFrame(CMD.SET_MAGNETISM_CAL, on))
+    await new Promise((s) => setTimeout(s, settleMs))
+  }
+
+  async setTravelCalibrationMax(on: boolean, { settleMs = 200 }: { settleMs?: number } = {}): Promise<void> {
+    await this.t.sendFeature(this.calFrame(CMD.SET_MAGNETISM_CALMAX, on))
+    await new Promise((s) => setTimeout(s, settleMs))
+  }
+
+  /** Measured travel per slot (parameter 254, u16, 4 pages). Zero means "this
+   *  key has not been pressed to the bottom since calibration started". */
+  async getMeasuredTravel(): Promise<Uint16Array> {
+    return this.getMagnetismArray(MagnetParam.Measured, MAGNET_CAL_PAGES)
+  }
+
+  /** Un-arms the recording without waiting: the board would otherwise keep
+   *  measuring after the page is gone. */
+  async releaseTravelCalibration(): Promise<void> {
+    const send = this.t.sendFeatureFinal ?? this.t.sendFeature
+    await send.call(this.t, this.calFrame(CMD.SET_MAGNETISM_CALMAX, false))
+  }
+
   /** Per-key magnetic parameter array (u16, UI-units — see magnetRawToMm).
    *  READ pages carry 32 slots (64 B); read ceil(slots/32) pages. */
   async getMagnetismArray(
@@ -588,6 +671,7 @@ export const MagnetParam = {
   KeyMode: 7,
   DynFlag: 8,
   Snap: 9, // MG-Snap / SOCD-ish flags
+  Measured: 254, // deepest travel seen since calibration started (read-only)
 } as const
 export type MagnetParam = (typeof MagnetParam)[keyof typeof MagnetParam]
 
@@ -610,6 +694,13 @@ export type KeyMode = (typeof KeyMode)[keyof typeof KeyMode]
  *  version 1298 -> 200 -> 0.005 mm steps (round-trip verified 2026-12-22). */
 export function magnetStepMultiplier(fwVersion: number): number {
   return fwVersion >= 1280 ? 200 : fwVersion >= 768 ? 100 : 10
+}
+
+/** Raw travel value the official driver counts as "this key was measured"
+ *  (6a0d293b.js: threshold 300, or 1 on firmware before 768, whose wire step is
+ *  0.1 mm). At the modern 0.005 mm step that is 1.50 mm of bottomed-out travel. */
+export function calibrationDoneRaw(fwVersion: number): number {
+  return fwVersion >= 768 ? 300 : 1
 }
 
 /** Wire unit for travel params on fwVersion >= 1280: 0.005 mm. */
