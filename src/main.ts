@@ -164,6 +164,8 @@ const editor = createEditor($('editor'), {
         await state.client.setKeyMagnetismReport(on)
         localStorage.setItem(LIVE_STORE, on ? '1' : '0')
       },
+  // a mock board presses nothing: only real hardware may hold the page still
+  boardPresence: () => (state ? (DEMO ? 'demo' : 'real') : 'none'),
 })
 
 // initial paint: grey, unconfigured keyboard (no filter to compute yet:
@@ -984,6 +986,8 @@ function watchBridgeInputs() {
 /** Reflect the USB link in the sidebar card and the re-read control. */
 function setLinked(on: boolean) {
   $('device-dot').dataset.on = String(on)
+  // the guard holds page keys only while a board is really here
+  editor.syncKeyGuard()
   $('devlink').textContent = on ? (linkedVia === 'bridge' ? `мост ${safeHost(bridgeUrl())}` : 'WebHID') : 'нет связи'
   $('refresh').hidden = !on
   $('snapshot').hidden = !on

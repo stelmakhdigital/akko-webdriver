@@ -1,4 +1,5 @@
 import { MagnetParam } from '../protocol/client'
+import { createKeyGuard, type BoardPresence } from './keyguard'
 import { KEYMAP, DEFAULT_RAW, RT_MAX_MM, RT_MIN_MM, TRAVEL_MAX_MM, TRAVEL_MIN_MM, type KeyDef , setHint} from './model'
 
 const ALL_DRAWN_SLOTS = KEYMAP.filter((k) => k.x !== null).map((k) => k.slot)
@@ -17,6 +18,8 @@ export interface EditorHooks {
   applyPicColor?: (slot: number, rgb: number) => Promise<void>
   /** Switch the board's live magnetism channel (analog travel reports). */
   setLiveTravel?: (on: boolean) => Promise<void>
+  /** A board, a mock, or nothing: decides whether page keys may be held back. */
+  boardPresence?: () => BoardPresence
 }
 
 interface Slider {
@@ -154,6 +157,14 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
           </label>
           <p class="livemode-desc" id="livemode-desc">Включи и нажми клавишу: разрез опустится вместе с ней, и будет видно, сколько хода ещё до активации. Пока режим включён, клавиатура может не печатать - он снимается этим же переключателем.</p>
         </div>
+        <div class="livemode" data-keyguard>
+          <label class="livemode-row" title="Пока клавиатура подключена, эти клавиши не прокручивают страницу и не перезагружают вкладку">
+            <input type="checkbox" data-keyguard-on disabled aria-describedby="keyguard-desc">
+            <b class="livemode-title">Клавиши не управляют страницей</b>
+            <span class="livemode-state" data-keyguard-state>Нужна клавиатура</span>
+          </label>
+          <p class="livemode-desc" id="keyguard-desc">Стрелки, Space, PgUp/PgDn, Home/End и F1-F12 не доходят до страницы: она не прокрутится, а F5 не перезагрузит вкладку посреди настройки. В полях ввода и с зажатым Ctrl/Cmd клавиши работают как обычно - системные сочетания браузер оставляет себе.</p>
+        </div>
         <div class="sliders-grid">
           <div class="slider" data-s data-which="act"><span>Актуация</span><output></output><div class="range-ends"><span data-min></span><span data-max></span></div></div>
           <div class="slider" data-s data-which="rel"><span>Отпускание</span><output></output><div class="range-ends"><span data-min></span><span data-max></span></div></div>
@@ -203,6 +214,18 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
   const posOut = q<HTMLElement>('[data-pos]')
   const stateOut = q<HTMLElement>('[data-state]')
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+
+  /* Pressing the same key over and over is the whole tuning workflow, and the
+     browser is glad to join in: arrows scroll the dashboard away, F5 reloads the
+     tab mid-read. Held in capture phase, so only the browser's default answer is
+     cancelled and the panel's own press handlers keep running. */
+  const guard = createKeyGuard(
+    {
+      input: q<HTMLInputElement>('[data-keyguard-on]'),
+      state: q<HTMLElement>('[data-keyguard-state]'),
+    },
+    { board: () => h.boardPresence?.() ?? 'none' },
+  )
 
   function makeSlider(which: string, param: MagnetParam, minMm: number, maxMm: number): Slider {
     const box = q<HTMLElement>(`[data-which="${which}"]`)
@@ -282,6 +305,7 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
     liveIn.checked = false
     liveIn.disabled = true
     setLiveState('device')
+    guard.sync()
     setHint(msg, 'Подключите клавиатуру', 'warn')
   }
 
@@ -292,6 +316,7 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
     picApply.disabled = false
     liveIn.disabled = !h.setLiveTravel
     setLiveState(!h.setLiveTravel ? 'device' : streaming ? 'on' : 'off')
+    guard.sync()
   }
 
 
@@ -622,6 +647,10 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
     },
     /** Analog travel (mm) of the key the board is moving. */
     liveTravel,
+    /** Refresh the key-guard switch after the link changed. */
+    syncKeyGuard() {
+      guard.sync()
+    },
     /** Reflect a live-travel switch that main.ts owns (connect/reconnect). */
     setLiveTravelUi(on: boolean) {
       liveIn.checked = on
@@ -633,6 +662,7 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
      *  otherwise fire into a window that no longer exists. */
     dispose() {
       disposed = true
+      guard.dispose()
       streaming = false
       window.clearTimeout(holdTimer)
       window.clearTimeout(introTimer)
