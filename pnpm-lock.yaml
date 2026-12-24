@@ -8,12 +8,12 @@ importers:
 
   .:
     devDependencies:
+      '@fontsource/golos-text':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@fontsource/ibm-plex-mono':
         specifier: ^5.3.2
         version: 5.3.2
-      '@fontsource/ibm-plex-sans-condensed':
-        specifier: ^5.3.1
-        version: 5.3.1
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
@@ -250,11 +250,11 @@ packages:
       '@noble/hashes':
         optional: true
 
+  '@fontsource/golos-text@5.3.1':
+    resolution: {integrity: sha512-/t2EtyLC18NR4LiE2r1vbUbcnJyVVovmIkiNZsc1e8xon1BR76xmHLzGiiclP8EP31Vfw2kfyEUpdtuFPvn7Vg==}
+
   '@fontsource/ibm-plex-mono@5.3.2':
     resolution: {integrity: sha512-FTiS2Eikv25AeMo5qslJhEAV4VWzREQE37VzgXCd3ekccNCGaegEhJdj+rPTvAIxNbshImF1GzOcLFQR9d6T/w==}
-
-  '@fontsource/ibm-plex-sans-condensed@5.3.1':
-    resolution: {integrity: sha512-l/vFET9CuIZoKRcFivJPWr1iqnWlj+aKrArsdPFkNgNBSOnjlaPvBRAv5A+z639ePA32Fnhf6/tScqO4rfo6tA==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -1421,9 +1421,9 @@ snapshots:
 
   '@exodus/bytes@1.16.0': {}
 
-  '@fontsource/ibm-plex-mono@5.3.2': {}
+  '@fontsource/golos-text@5.3.1': {}
 
-  '@fontsource/ibm-plex-sans-condensed@5.3.1': {}
+  '@fontsource/ibm-plex-mono@5.3.2': {}
 
   '@humanfs/core@0.19.2':
     dependencies:

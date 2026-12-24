@@ -11,8 +11,8 @@
     "lint": "eslint . && tsc --noEmit"
   },
   "devDependencies": {
+    "@fontsource/golos-text": "^5.3.1",
     "@fontsource/ibm-plex-mono": "^5.3.2",
-    "@fontsource/ibm-plex-sans-condensed": "^5.3.1",
     "@types/node": "^26.6.12",
     "eslint": "^9",
     "jsdom": "^31.3.0",
