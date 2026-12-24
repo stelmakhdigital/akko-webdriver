@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MagnetParam } from '../src/protocol/client'
 
 /** jsdom ships no SVG element classes; keyboard.ts branches on them, so teach
@@ -104,10 +104,17 @@ function mount(start: KeyDef, liveTravelHook?: (on: boolean) => Promise<void>) {
   })
   view.select(start.slot)
   editor.show(start, 200)
+  mounted.push(editor)
   const cap = (slot: number) => document.querySelector<SVGGElement>(`#keyboard g[data-slot="${slot}"]`)!
   const liveBox = document.querySelector<HTMLInputElement>('#editor [data-live]')!
   return { live, picked, selected: () => selected, cap, chip, state, pos, liveBox, samples }
 }
+
+/** the cutaway schedules an intro press; a pending one must not outlive the test */
+const mounted: Array<{ dispose: () => void }> = []
+afterEach(() => {
+  for (const e of mounted.splice(0)) e.dispose()
+})
 
 /** every key: actuation 2.00 mm (raw 400), factory RT (raw 20) */
 const rawOf = (p: MagnetParam) =>

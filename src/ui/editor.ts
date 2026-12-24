@@ -289,7 +289,9 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
   let active = false
   let raf = 0
   let holdTimer = 0
+  let introTimer = 0
   let introPlayed = false
+  let disposed = false
 
   function setTravel(mm: number) {
     pos = clamp(mm, 0, TRAVEL_MAX_MM)
@@ -360,7 +362,7 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
   }
 
   function demoPress(downFor = 240) {
-    if (streaming) return // the device is talking; no scripted press on top of it
+    if (streaming || disposed) return // the device is talking; no scripted press on top of it
     window.clearTimeout(holdTimer)
     tweenTo(TRAVEL_MAX_MM, 150)
     holdTimer = window.setTimeout(() => tweenTo(0, 320), reduceMotion.matches ? 0 : downFor)
@@ -484,7 +486,8 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
     if (online) setHint(msg, '', 'info')
     if (!introPlayed) {
       introPlayed = true
-      window.setTimeout(() => demoPress(260), 450)
+      window.clearTimeout(introTimer)
+      introTimer = window.setTimeout(() => demoPress(260), 450)
     }
     if (h.getPicColor && h.applyPicColor && key.usage !== null) {
       colorRow.hidden = false
@@ -600,6 +603,20 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
     setLiveTravelUi(on: boolean) {
       liveIn.checked = on
       setStreaming(on)
+    },
+    /** Stop everything this panel scheduled. The environment can be pulled out
+     *  from under it (tests, teardown): an intro press still in flight would
+     *  otherwise fire into a window that no longer exists. */
+    dispose() {
+      disposed = true
+      streaming = false
+      window.clearTimeout(holdTimer)
+      window.clearTimeout(introTimer)
+      window.clearInterval(quietTimer)
+      holdTimer = 0
+      introTimer = 0
+      quietTimer = 0
+      cancelAnimationFrame(raf)
     },
   }
 }

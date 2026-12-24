@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { MagnetParam } from '../src/protocol/client'
 import { createEditor } from '../src/ui/editor'
 import { KEYMAP } from '../src/ui/model'
@@ -8,6 +8,7 @@ const ZERO_Y = 92
 const key = KEYMAP.find((k) => k.x !== null)!
 
 interface Ctl {
+  dispose: () => void
   ranges: HTMLInputElement[]
   outputs: HTMLElement[]
   buttons: HTMLButtonElement[]
@@ -24,14 +25,17 @@ function mount(opts: { online: boolean; raw?: number | ((p: MagnetParam) => numb
   const fixed = typeof opts.raw === 'function' ? null : opts.raw ?? 400
   const fn = typeof opts.raw === 'function' ? opts.raw : null
   const rawOf = (p: MagnetParam) => (fn ? fn(p) : fixed!)
-  createEditor(host, {
+  const editor = createEditor(host, {
     ready: () => opts.online,
     getRaw: (_slot, param) => rawOf(param),
     apply: async () => {},
     rtSupported: () => true,
-  }).show(key, 200)
+  })
+  editor.show(key, 200)
+  mounted.push(editor)
 
   return {
+    dispose: () => editor.dispose(),
     ranges: Array.from(host.querySelectorAll<HTMLInputElement>('input[type=range]')),
     outputs: Array.from(host.querySelectorAll<HTMLElement>('.slider output')),
     buttons: Array.from(host.querySelectorAll<HTMLButtonElement>('.btns button')),
@@ -41,6 +45,13 @@ function mount(opts: { online: boolean; raw?: number | ((p: MagnetParam) => numb
     dot: host.querySelector<SVGCircleElement>('.live-dot')!,
   }
 }
+
+/** the cutaway schedules an intro press 450 ms after the first show(); left alone
+ *  it fires after the jsdom environment is gone (seen in CI, not locally). */
+const mounted: Array<{ dispose: () => void }> = []
+afterEach(() => {
+  for (const e of mounted.splice(0)) e.dispose()
+})
 
 const travelRt = (p: MagnetParam) =>
   p === MagnetParam.RtTrigger || p === MagnetParam.RtRelease ? 20 : 180
@@ -60,6 +71,60 @@ describe('keycap cutaway states', () => {
       removeListener: () => {},
       dispatchEvent: () => false,
     })) as unknown as typeof window.matchMedia
+  })
+
+  /* The panel schedules one demo press 450 ms after the first show() to introduce
+     the cutaway. In CI that timer outlived the jsdom environment and threw
+     "window is not defined" as an unhandled error, so dispose() has to take the
+     press with it. The press is watched under prefers-reduced-motion: this jsdom
+     never ticks requestAnimationFrame, so a tween would show nothing. */
+  const pos = () => document.querySelector('#editor [data-pos]')?.textContent
+  const reducedMotion = () => {
+    const prev = window.matchMedia
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia
+    return () => {
+      window.matchMedia = prev
+    }
+  }
+
+  it('introduces itself with a press after the first show', () => {
+    vi.useFakeTimers()
+    const restore = reducedMotion()
+    try {
+      mount({ online: true })
+      expect(pos()).toBe('0.00 мм')
+      vi.advanceTimersByTime(400)
+      expect(pos()).toBe('0.00 мм') // the intro waits 450 ms
+      vi.advanceTimersToNextTimer()
+      expect(pos()).toBe('3.40 мм') // cap fully down
+    } finally {
+      restore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('dispose() takes the scheduled press away', () => {
+    vi.useFakeTimers()
+    const restore = reducedMotion()
+    try {
+      const c = mount({ online: true })
+      c.dispose()
+      vi.advanceTimersToNextTimer()
+      expect(pos()).toBe('0.00 мм')
+      expect(document.querySelector('#editor [data-state]')?.textContent).toBe('Отпущена')
+    } finally {
+      restore()
+      vi.useRealTimers()
+    }
   })
 
   it('starts offline: no invented thresholds, locked controls, honest dashes', () => {
