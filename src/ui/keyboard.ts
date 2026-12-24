@@ -24,6 +24,9 @@ export interface KeyboardView {
   setColorMode: (mode: 'travel' | 'picture') => void
   /** Feed the decoded user picture (slot -> rgb). */
   setColors: (colors: Map<number, number>) => void
+  /** Whether the board lights at all: with the effect switched off, a lit dot
+   *  on a keycap would be a claim the keyboard is not keeping. */
+  setLightsEnabled: (on: boolean) => void
 }
 
 /** Render the 5075 SVG from keymap geometry. Keys are clickable groups
@@ -232,6 +235,7 @@ export function renderKeyboard(
   let rtRef: Uint16Array | undefined
   let stepRef = 200
   let colors = new Map<number, number>()
+  let lit = true
 
   const toHex = (n: number) => '#' + n.toString(16).padStart(6, '0')
   const IDLE_FILL = '#1b242b'
@@ -253,7 +257,7 @@ export function renderKeyboard(
       el.dot.style.opacity = rtRef !== undefined && isCustomRt(rtRef[k.slot] ?? 0) ? '1' : '0'
       // a lit dot per key is only meaningful when we know the per-key colour
       const color = colors.get(k.slot) ?? 0
-      el.led.style.opacity = mode === 'picture' && color > 0 ? '1' : '0'
+      el.led.style.opacity = lit && mode === 'picture' && color > 0 ? '1' : '0'
       if (mode === 'picture') el.led.setAttribute('fill', toHex(color))
     }
     // the heat scale is only honest once at least one key actually reports
@@ -302,6 +306,10 @@ export function renderKeyboard(
     },
     setColors(c) {
       colors = c
+      repaint()
+    },
+    setLightsEnabled(on) {
+      lit = on
       repaint()
     },
   }

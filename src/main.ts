@@ -128,6 +128,7 @@ function pickKey(key: KeyDef) {
     return
   }
   if (activeTab === 'editor') editor.show(key, state?.stepMult ?? 200)
+  if (activeTab === 'light') light.paintGroup()
 }
 
 const view = renderKeyboard($('keyboard'), pickKey)
@@ -142,16 +143,7 @@ const editor = createEditor($('editor'), {
   rtSupported: () => state !== null,
   apply: (changes) => writeChanges(changes),
   getPicColor: (slot) => picColor(state?.pic, slot),
-  applyPicColor: async (slot, rgb) => {
-    if (!state) throw new Error('нет устройства')
-    const pic = state.pic ? new Uint8Array(state.pic) : new Uint8Array(128 * 3)
-    pic[slot * 3] = (rgb >> 16) & 0xff
-    pic[slot * 3 + 1] = (rgb >> 8) & 0xff
-    pic[slot * 3 + 2] = rgb & 0xff
-    await state.client.setLightPicBytes(pic)
-    state.pic = pic
-    view.setColors(picMap(pic))
-  },
+  applyPicColor: (slot, rgb) => writePic([slot], rgb),
   setLiveTravel: DEMO
     ? undefined
     : async (on) => {
@@ -194,9 +186,30 @@ const socd = createSocdPanel($('socd'), {
   },
 })
 
+/** Rewrite the stored colour of a group of keys, then believe the read-back. */
+async function writePic(slots: readonly number[], rgb: number) {
+  if (!state) throw new Error('нет устройства')
+  const pic = state.pic ? new Uint8Array(state.pic) : new Uint8Array(128 * 3)
+  for (const slot of slots) {
+    pic[slot * 3] = (rgb >> 16) & 0xff
+    pic[slot * 3 + 1] = (rgb >> 8) & 0xff
+    pic[slot * 3 + 2] = rgb & 0xff
+  }
+  await state.client.setLightPicBytes(pic)
+  // verify inside setLightPicBytes already threw if the bytes differ; keep the
+  // board's answer as the painted state either way
+  state.pic = await state.client.getLightPicBytes()
+  view.setColors(picMap(state.pic))
+}
+
 const light = createLightPanel($('light'), {
   ready: () => state !== null,
   current: () => state?.light,
+  selection: () => KEYMAP.find((k) => k.slot === (view.currentSlot() ?? -1)) ?? null,
+  // the deck points at the fill group; leaving the tab hands it back to the
+  // travel filter, which is the other thing allowed to dim keys
+  groupTarget: (slots) => view.setFocus(slots.length ? new Set(slots) : null),
+  applyPicGroup: (slots, rgb) => writePic(slots, rgb),
   apply: async (s) => {
     if (!state) throw new Error('нет устройства')
     await state.client.setLightSetting(s)
@@ -204,6 +217,7 @@ const light = createLightPanel($('light'), {
     // the device may normalise the setting — show what it actually stored
     state.light = back ?? s
     light.show(state.light)
+    view.setLightsEnabled(state.light.type !== 'LightOff')
   },
 })
 
@@ -299,6 +313,8 @@ function activateTab(btn: HTMLButtonElement, focus = false) {
     document.getElementById(b.dataset.tab!)!.hidden = !on
   }
   if (focus) btn.focus()
+  if (activeTab === 'light') light.paintGroup()
+  else refreshFilter()
 }
 for (const [i, b] of tabButtons.entries()) {
   b.addEventListener('click', () => activateTab(b))
@@ -692,6 +708,7 @@ async function attach(kb: AkkoClient) {
     socd.refresh()
     view.setMarked(new Set(pairs.flatMap((p) => [p.a, p.b])))
     if (lightSetting) light.show(lightSetting)
+    view.setLightsEnabled(lightSetting?.type !== 'LightOff')
     system.show(kbOpt, sleep, rate)
     void macro.load()
     void keymapPanel.load()
@@ -1004,6 +1021,7 @@ function repaintFromState() {
   view.setMarked(new Set(state.pairs.flatMap((p) => [p.a, p.b])))
   socd.refresh()
   if (state.light) light.show(state.light)
+  view.setLightsEnabled(state.light?.type !== 'LightOff')
   system.show(state.kbOpt, state.sleep, state.rate)
   refreshInspector()
   const shown = KEYMAP.find((k) => k.slot === (view.currentSlot() ?? -1))

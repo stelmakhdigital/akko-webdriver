@@ -256,7 +256,7 @@
       #editor .live-src:has(input:disabled) { color: var(--faint); cursor: default; opacity: .7; }
       #editor .switch-legend { display: flex; justify-content: center; gap: 12px; margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); color: var(--muted); font-size: .68rem; }
       #editor .switch-legend i { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; vertical-align: 1px; } #editor .sw-act { background: var(--accent); } #editor .sw-rel { background: #9ba8b0; } #editor .sw-rt { background: var(--rt); }
-      #editor .affect { margin: 0 0 18px; color: var(--muted); font-size: .9rem; } #editor .affect b { color: var(--accent); }
+      .affect { margin: 0 0 18px; color: var(--muted); font-size: .9rem; } .affect b { color: var(--accent); }
       #editor .sliders-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
       #editor .rt { display: contents; } #editor .rt-head { grid-column: 1 / -1; margin-top: 8px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--faint); font: 600 .7rem var(--font-mono); letter-spacing: .12em; text-transform: uppercase; }
       #editor .ed-foot { display: flex; align-items: center; justify-content: space-between; gap: 14px 24px; flex-wrap: wrap; margin-top: 18px; }
@@ -298,6 +298,12 @@
       .colorline .chk { margin-bottom: 8px; }
       .swatches { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; } .swatches button { width: 28px; height: 28px; min-height: 0; padding: 0; border: 2px solid var(--line-strong); border-radius: 50%; } .swatches button[aria-pressed=true] { border-color: var(--text); box-shadow: 0 0 0 3px var(--accent-soft); }
       .preview { height: 12px; max-width: 320px; margin-top: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-hover); }
+      #light .master { margin-bottom: 16px; }
+      #light .picfill { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
+      #light .picfill h3 { margin: 0 0 6px; font-size: .95rem; font-weight: 600; }
+      #light .picfill .note { margin: 0 0 14px; color: var(--faint); font-size: .8rem; max-width: 60ch; }
+      #light .picfill .seg { margin-bottom: 14px; }
+      #light .picfill .affect { margin: 0 0 14px; }
       #macro .steps { max-height: 420px; overflow-y: auto; margin: 14px 0 0; }
       #macro .stepform { display: flex; align-items: flex-end; gap: 10px 14px; flex-wrap: wrap; margin-top: 18px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-raised); }
       #macro .stepform .fld { margin: 0; }
