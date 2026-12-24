@@ -57,14 +57,45 @@ export function pickVendorCollection(
 /** 'kbd' = press/release state, 'vendor' = live analog travel channel. */
 export type InputChannel = 'kbd' | 'vendor'
 
+/** Channels of a board whose collections Chromium did not describe. The ids are
+ *  the ones this device family actually sends: 0 boot report, 1 N-key bitmap,
+ *  5 analog travel. Anything else stays unclaimed rather than being decoded as a
+ *  key bitmap and inventing phantom presses. */
+export const FALLBACK_CHANNELS: ReadonlyMap<number, InputChannel> = new Map<
+  number,
+  InputChannel
+>([
+  [0, 'kbd'],
+  [1, 'kbd'],
+  [5, 'vendor'],
+])
+
+/** A collection that carries press state.
+ *
+ *  Top-level keyboard collections live on Generic Desktop (0x01) with usage
+ *  Keyboard (0x06) or Boot Keyboard (0x01) — that is what Chromium reports for
+ *  this board, and it is not the 0x07 Keyboard/Keypad page, which belongs to the
+ *  report's own key fields. Reading only 0x07 is what made a directly connected
+ *  keyboard look dead: the channel map came back empty, so every press report
+ *  was dropped before the board was ever decoded. Consumer (0x0c) and mouse
+ *  (0x02) collections stay unclaimed on purpose: decoding them as a key bitmap
+ *  invents presses that never happened. */
+export function isKeyboardCollection(c: HIDDeviceCollection): boolean {
+  if (c.usagePage === 0x07) return true // defensive: some descriptors do this
+  return c.usagePage === 0x01 && (c.usage === 0x06 || c.usage === 0x01)
+}
+
 /** reportId -> channel, from the device's own collections. Older Chromium builds
  *  expose neither reportInfos nor inputReports, so the collection's report id
  *  list is the last resort: it can only over-accept, never miss a channel. */
 export function inputChannels(dev: HIDDevice): Map<number, InputChannel> {
   const out = new Map<number, InputChannel>()
   for (const c of dev.collections) {
-    const kind: InputChannel | null =
-      c.usagePage === 0x07 ? 'kbd' : c.usagePage >= 0xff00 ? 'vendor' : null
+    const kind: InputChannel | null = isKeyboardCollection(c)
+      ? 'kbd'
+      : c.usagePage >= 0xff00
+        ? 'vendor'
+        : null
     if (!kind) continue
     for (const id of inputReportIds(c)) out.set(id, kind)
   }
@@ -87,21 +118,74 @@ export class WebHidTransport implements FeatureTransport {
     return this.dev
   }
 
-  /** Subscribe to the input reports that describe the board's live state:
-   *  keyboard collections (usage page 0x07, press/release) and the vendor one
-   *  (0xFF00+, whose report 5 carries the analog travel of a moving key).
-   *  Reports from other collections (consumer keys, mouse) are filtered out. */
-  onKeyboardReport(cb: (reportId: number, data: Uint8Array, kind: InputChannel) => void): () => void {
-    const channels = inputChannels(this.dev)
-    if (channels.size === 0) return () => {}
-    const h = (e: Event) => {
-      const ev = e as Event & { reportId: number; data: DataView }
-      const kind = channels.get(ev.reportId)
-      if (!kind) return
-      cb(ev.reportId, new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength), kind)
+  /** Other interfaces of the same board, opened for input.
+   *
+   *  The feature interface answers commands; the press reports (id 0 boot, id 1
+   *  N-key bitmap) and the analog travel channel (id 5) arrive on the board's
+   *  other interfaces, which Chromium exposes as separate HIDDevice objects even
+   *  though the chooser grants them together. Listening to the feature interface
+   *  alone is what made a directly connected keyboard look dead: no cap
+   *  highlight, no travel, while every read and write kept working.
+   */
+  private peers: HIDDevice[] = []
+
+  /** Open every granted interface of this board that can carry press or analog
+   *  reports. Returns how many peers are mirroring now. */
+  async attachPeers(): Promise<number> {
+    const nav = navigator as Navigator & { hid?: HID }
+    if (!nav.hid) return 0
+    const peers: HIDDevice[] = []
+    for (const d of await nav.hid.getDevices().catch(() => [])) {
+      if (d === this.dev) continue
+      if (d.vendorId !== this.dev.vendorId || d.productId !== this.dev.productId) continue
+      const described = (d.collections?.length ?? 0) > 0
+      if (described && inputChannels(d).size === 0) continue
+      if (!d.opened) {
+        try {
+          await d.open()
+        } catch {
+          continue // another driver holds it: the rest still gives presses
+        }
+      }
+      peers.push(d)
     }
-    this.dev.addEventListener('inputreport', h)
-    return () => this.dev.removeEventListener('inputreport', h)
+    this.peers = peers
+    return peers.length
+  }
+
+  /** Interfaces whose reports describe live state, feature interface included. */
+  inputDevices(): HIDDevice[] {
+    return [this.dev, ...this.peers]
+  }
+
+  /** The subset that can actually carry press or analog reports: either Chromium
+   *  described a keyboard/vendor input collection on it, or it described nothing
+   *  at all and gets read through FALLBACK_CHANNELS. */
+  liveInterfaces(): HIDDevice[] {
+    return this.inputDevices().filter(
+      (d) => !(d.collections?.length ?? 0) || inputChannels(d).size > 0,
+    )
+  }
+
+  /** Subscribe to the input reports that describe the board's live state, on the
+   *  feature interface and on every peer opened by attachPeers(): keyboard
+   *  collections (press/release) and the vendor one (whose report 5 carries the
+   *  analog travel of a moving key). An interface Chromium did not describe at
+   *  all is read through FALLBACK_CHANNELS rather than ignored. */
+  onKeyboardReport(cb: (reportId: number, data: Uint8Array, kind: InputChannel) => void): () => void {
+    const offs: Array<() => void> = []
+    for (const dev of this.liveInterfaces()) {
+      const channels = inputChannels(dev)
+      const h = (e: Event) => {
+        const ev = e as Event & { reportId: number; data: DataView }
+        const kind = channels.get(ev.reportId) ?? (channels.size === 0 ? FALLBACK_CHANNELS.get(ev.reportId) : undefined)
+        if (!kind) return
+        cb(ev.reportId, new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength), kind)
+      }
+      dev.addEventListener('inputreport', h)
+      offs.push(() => dev.removeEventListener('inputreport', h))
+    }
+    return () => offs.forEach((off) => off())
   }
 
   /** Ask the browser for the keyboard's vendor feature interface.

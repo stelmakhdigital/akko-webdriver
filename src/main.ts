@@ -30,6 +30,7 @@ import {
   factoryResetValues,
   KEYMAP,
   nonFactorySlots,
+  plural,
   setHint,
   TRAVEL_PARAMS,
   type KeyDef,
@@ -675,9 +676,28 @@ async function connectReal(reconnectOnly: boolean): Promise<AkkoClient | null> {
     linkedVia = 'webhid'
     bridgeTransport = null
     keyboardReportUnsubscribe?.()
+    // presses and analog travel come from the board's other interfaces, not the
+    // feature one, so they have to be opened and listened to as well
+    const peers = await raw.attachPeers()
+    const channels = raw.liveInterfaces().length
     keyboardReportUnsubscribe = subscribeKeyboardReports(raw)
+    setHint(
+      $('hid-msg'),
+      channels
+        ? `Нажатия в реальном времени: живой ход идёт с ${channels} ${plural(
+            channels,
+            'интерфейса',
+            'интерфейсов',
+            'интерфейсов',
+          )}`
+        : 'Команды доходят, но интерфейс нажатий не открылся: клавиши не подсветятся и живого хода не будет. Переткните клавиатуру и подключитесь заново',
+      channels ? 'ok' : 'warn',
+    )
     const t = new LoggingTransport(raw, logFrame)
-    logFrame({ dir: 'tx', hex: 'ENV ' + hidFingerprint(raw.device) })
+    logFrame({
+      dir: 'tx',
+      hex: `ENV ${hidFingerprint(raw.device)} + ${peers} peer, ${channels} live iface`,
+    })
     return new AkkoClient(t)
   }
   // Nothing on this host is normal when the board lives on another machine, so

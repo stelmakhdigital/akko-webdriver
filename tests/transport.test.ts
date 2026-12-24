@@ -1,6 +1,13 @@
 import { describe, it, expect } from 'vitest'
-import { AKKO_FILTERS, BOOT_FILTERS, pickVendorCollection, WebHidTransport } from '../src/protocol/transport'
-import type { FeatureTransport } from '../src/protocol/transport'
+import {
+  AKKO_FILTERS,
+  BOOT_FILTERS,
+  inputChannels,
+  isKeyboardCollection,
+  pickVendorCollection,
+  WebHidTransport,
+} from '../src/protocol/transport'
+import type { FeatureTransport, InputChannel } from '../src/protocol/transport'
 
 /** Collection table exactly as parsed from the device report descriptors
  *  (/sys/class/hidraw/hidraw{0,1,2}/device/report_descriptor, 2026-12-22). */
@@ -203,5 +210,180 @@ describe('transport without reportInfos (older Chromium builds)', () => {
     expect(t).toBeTruthy()
     const r = await (t as unknown as { readFeature(): Promise<Uint8Array> }).readFeature()
     expect(r[0]).toBe(0x14)
+  })
+})
+
+/** An interface that can be handed input reports, the way Chromium does. */
+class FakeInputDevice {
+  vendorId = 0x38ee
+  productId = 0x0001
+  opened = false
+  openCalls = 0
+  collections: unknown[] = []
+  private listeners: Array<(e: Event) => void> = []
+  async open() {
+    this.openCalls++
+    this.opened = true
+  }
+  async close() {
+    this.opened = false
+  }
+  async sendFeatureReport() {}
+  addEventListener(_type: string, h: EventListenerOrEventListenerObject) {
+    this.listeners.push(h as (e: Event) => void)
+  }
+  removeEventListener(_type: string, h: EventListenerOrEventListenerObject) {
+    this.listeners = this.listeners.filter((l) => l !== (h as (e: Event) => void))
+  }
+  get listenerCount() {
+    return this.listeners.length
+  }
+  /** deliver an input report and report how many subscribers took it */
+  emitReport(reportId: number, bytes: Uint8Array): number {
+    const ev = {
+      reportId,
+      data: new DataView(bytes.buffer.slice(0)),
+      device: this,
+    } as unknown as Event
+    for (const l of [...this.listeners]) l(ev)
+    return this.listeners.length
+  }
+}
+
+describe('input channel map (descriptor-verified)', () => {
+  const dev = (collections: unknown[]) =>
+    ({ vendorId: 0x38ee, productId: 0x0001, collections } as unknown as HIDDevice)
+
+  it('reads the keyboard collection at usagePage 0x01 / usage 0x06 as press state', () => {
+    const board = new FakeHIDDevice() as unknown as HIDDevice
+    const ch = inputChannels(board)
+    expect(ch.get(1)).toBe('kbd')
+    expect(ch.get(5)).toBe('vendor')
+    // the feature collection has no input reports: id 0 must not become "vendor",
+    // or a boot press report would be swallowed as an analog frame
+    expect(ch.has(0)).toBe(false)
+  })
+
+  it('accepts a boot keyboard collection (0x01/0x01) and the 0x07 page', () => {
+    expect(inputChannels(dev([{ usagePage: 0x01, usage: 0x01, reportIds: [0] }])).get(0)).toBe('kbd')
+    expect(inputChannels(dev([{ usagePage: 0x07, usage: 0x01, reportIds: [1] }])).get(1)).toBe('kbd')
+    expect(isKeyboardCollection({ usagePage: 0x01, usage: 0x06 } as HIDDeviceCollection)).toBe(true)
+  })
+
+  it('leaves consumer, mouse and system-control collections unclaimed', () => {
+    const ch = inputChannels(
+      dev([
+        { usagePage: 0x0c, usage: 0x01, reportIds: [2] }, // consumer control
+        { usagePage: 0x01, usage: 0x02, reportIds: [3] }, // mouse
+        { usagePage: 0x01, usage: 0x80, reportIds: [4] }, // system control
+      ]),
+    )
+    expect(ch.size).toBe(0)
+    expect(isKeyboardCollection({ usagePage: 0x0c, usage: 1 } as HIDDeviceCollection)).toBe(false)
+    expect(isKeyboardCollection({ usagePage: 0x01, usage: 0x02 } as HIDDeviceCollection)).toBe(false)
+  })
+})
+
+describe('presses arrive from the board\'s other interfaces', () => {
+  const featureIface = () =>
+    ({
+      vendorId: 0x38ee,
+      productId: 0x0001,
+      opened: false,
+      collections: [collections.vendorFeature],
+      async open() {},
+      async close() {},
+      async sendFeatureReport() {},
+      addEventListener() {},
+      removeEventListener() {},
+    }) as unknown as HIDDevice
+
+  const withDevices = async (devices: unknown[], fn: () => Promise<void>) => {
+    const nav = globalThis.navigator as Navigator & { hid?: unknown }
+    const orig = nav.hid
+    ;(nav as { hid?: unknown }).hid = {
+      getDevices: async () => devices as HIDDevice[],
+      requestDevice: async () => [],
+    }
+    try {
+      await fn()
+    } finally {
+      ;(nav as { hid?: unknown }).hid = orig
+    }
+  }
+
+  const pressReport = new Uint8Array([0, 0, 0x04, 0, 0, 0, 0, 0]) // boot: 'a'
+  const analogReport = new Uint8Array([0x1b, 40, 0, 7, 0, 0])
+
+  it('opens the peer interface and routes its reports by channel', async () => {
+    const peer = new FakeInputDevice()
+    peer.collections = [collections.keyboard, collections.vendorInput]
+    const t = await WebHidTransport.fromDevice(featureIface())
+    await withDevices([peer], async () => {
+      expect(await t.attachPeers()).toBe(1)
+      expect(peer.opened).toBe(true)
+      const seen: [number, number, InputChannel][] = []
+      const off = t.onKeyboardReport((id, data, kind) => seen.push([id, data.length, kind]))
+      expect(peer.listenerCount).toBe(1)
+      peer.emitReport(1, new Uint8Array(16))
+      peer.emitReport(5, analogReport)
+      peer.emitReport(2, new Uint8Array(8)) // consumer: not ours
+      off()
+      expect(seen.map((s) => s[2])).toEqual(['kbd', 'vendor'])
+      expect(seen[1]![1]).toBe(analogReport.length)
+      expect(peer.listenerCount).toBe(0)
+    })
+  })
+
+  it('does not subscribe to an interface that carries no press or analog state', async () => {
+    const mute = new FakeInputDevice()
+    mute.collections = [{ usagePage: 0x0c, usage: 0x01, reportIds: [2] }]
+    const t = await WebHidTransport.fromDevice(featureIface())
+    await withDevices([mute], async () => {
+      expect(await t.attachPeers()).toBe(0)
+      t.onKeyboardReport(() => {})
+      expect(mute.listenerCount).toBe(0)
+    })
+  })
+
+  it('falls back to the known report ids when the interface has no collections', async () => {
+    const blind = new FakeInputDevice()
+    blind.collections = []
+    const t = await WebHidTransport.fromDevice(featureIface())
+    await withDevices([blind], async () => {
+      expect(await t.attachPeers()).toBe(1)
+      const seen: InputChannel[] = []
+      t.onKeyboardReport((_id, _d, kind) => seen.push(kind))
+      blind.emitReport(0, pressReport)
+      blind.emitReport(5, analogReport)
+      blind.emitReport(9, new Uint8Array(8)) // unknown: never claimed
+      expect(seen).toEqual(['kbd', 'vendor'])
+    })
+  })
+
+  it('ignores granted interfaces of a different product', async () => {
+    const other = new FakeInputDevice()
+    other.productId = 0x1234
+    other.collections = [collections.keyboard]
+    const t = await WebHidTransport.fromDevice(featureIface())
+    await withDevices([other], async () => {
+      expect(await t.attachPeers()).toBe(0)
+      expect(other.opened).toBe(false)
+    })
+  })
+
+  it('a peer held by another driver does not break the rest', async () => {
+    const busy = new FakeInputDevice()
+    busy.collections = [collections.keyboard]
+    busy.open = async () => {
+      throw new Error('EBUSY')
+    }
+    const good = new FakeInputDevice()
+    good.collections = [collections.vendorInput]
+    const t = await WebHidTransport.fromDevice(featureIface())
+    await withDevices([busy, good], async () => {
+      expect(await t.attachPeers()).toBe(1)
+      expect(t.inputDevices().length).toBe(2)
+    })
   })
 })
