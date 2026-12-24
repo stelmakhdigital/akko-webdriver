@@ -1,4 +1,5 @@
 import keymapData from '../device/keymap.json'
+import { MagnetParam } from '../protocol/client'
 
 export interface KeyDef {
   slot: number
@@ -40,6 +41,58 @@ const hexToRgb = (h: string): [number, number, number] => [
 /** Custom rapid trigger: a per-key RT value that differs from the factory
  *  default (20 = 0.10 mm) — the keyboard marks such keys with a dot. */
 export const isCustomRt = (raw: number) => raw > 0 && raw !== DEFAULT_RAW.rt
+
+/** The travel parameters this page reads and writes, in the order the UI shows
+ *  them. Everything else on the wire (deadzone, keymodes, dynamic actuation)
+ *  is not editable here, so it must not decide what "differs" means. */
+export const TRAVEL_PARAMS = [
+  MagnetParam.Trigger,
+  MagnetParam.Release,
+  MagnetParam.RtTrigger,
+  MagnetParam.RtRelease,
+] as const
+
+/** Factory wire value of a travel parameter — what the board ships with. */
+export const factoryRaw = (param: MagnetParam) =>
+  param === MagnetParam.RtTrigger || param === MagnetParam.RtRelease ? DEFAULT_RAW.rt : DEFAULT_RAW.travel
+
+export type TravelLive = Record<number, Uint16Array | undefined>
+
+/**
+ * Keys whose travel config is not what the board shipped with.
+ *
+ * A slot that reads 0 has never been read (offline, or a parameter this
+ * firmware does not keep) — that is not "configured to zero", and calling it
+ * differs would hand a group reset to keys nobody ever touched.
+ */
+export function nonFactorySlots(live: TravelLive, params: readonly MagnetParam[] = TRAVEL_PARAMS): number[] {
+  const len = Math.max(0, ...params.map((p) => live[p]?.length ?? 0))
+  const slots: number[] = []
+  for (let slot = 0; slot < len; slot++) {
+    const differs = params.some((p) => {
+      const raw = live[p]?.[slot] ?? 0
+      return raw > 0 && raw !== factoryRaw(p)
+    })
+    if (differs) slots.push(slot)
+  }
+  return slots
+}
+
+/** Values that would bring `slots` back to factory settings, leaving alone any
+ *  parameter the board never reported. */
+export function factoryResetValues(
+  live: TravelLive,
+  slots: readonly number[],
+  params: readonly MagnetParam[] = TRAVEL_PARAMS,
+): Array<{ slot: number; param: MagnetParam; raw: number }> {
+  const changes: Array<{ slot: number; param: MagnetParam; raw: number }> = []
+  for (const slot of slots)
+    for (const param of params) {
+      const raw = live[param]?.[slot] ?? 0
+      if (raw > 0 && raw !== factoryRaw(param)) changes.push({ slot, param, raw: factoryRaw(param) })
+    }
+  return changes
+}
 
 /** Heat ramp, from the coldest (long travel) to the hottest (short travel).
  *  The mid-tones stay steel on purpose: with a factory-ish board most keys sit

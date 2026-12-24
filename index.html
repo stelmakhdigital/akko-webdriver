@@ -104,6 +104,14 @@
       .page-title { margin: 0; font-size: 1.25rem; line-height: 1.2; font-weight: 600; letter-spacing: -.01em; }
       .page-subtitle { margin: 0; color: var(--muted); font: .74rem var(--font-mono); letter-spacing: .02em; }
       .keyboard-stage { overflow: hidden; padding: 20px 22px 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+      .deck-tools { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; margin-bottom: 12px; }
+      .deck-tools .seg { flex: 0 0 auto; }
+      .deck-tools .count { margin-left: 7px; color: var(--accent); font: .72rem var(--font-mono); }
+      .deck-tools .seg [aria-pressed=true] .count { color: var(--accent-ink); }
+      .deck-tools .btn[aria-confirm=true] { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); }
+      @media (max-width: 480px) { .deck-tools .wide { display: none; } }
+      .deck-note { color: var(--faint); font: .72rem var(--font-mono); min-width: 0; }
+      .kb .key.faded { opacity: .22; filter: saturate(.25); }
       #keyboard { min-width: 0; }
       #keyboard svg.kb { display: block; width: 100%; height: auto; }
       .kb .key { cursor: pointer; }
@@ -312,7 +320,7 @@
       @media (max-width: 1180px) { #editor .ed-grid { grid-template-columns: minmax(0, 1fr); } #editor .switch-card { max-width: 460px; } }
       @media (max-width: 900px) { #editor .sliders-grid { grid-template-columns: minmax(0, 1fr); } }
       @media (max-width: 1080px) { .app-grid { grid-template-columns: 176px minmax(0, 1fr); gap: 16px; padding: 18px; } .topbar { padding-inline: 18px; } .statusline { padding-inline: 18px; } }
-      @media (max-width: 760px) { .topbar { min-height: 66px; gap: 12px; flex-wrap: wrap; } .brand { min-width: 0; font-size: 1.1rem; } .header-context { display: none; } .top-actions { margin-left: auto; } .statusline { padding-block: 7px; align-items: flex-start; flex-direction: column; gap: 6px; } .chips { width: 100%; overflow-x: auto; } .app-grid { display: block; padding: 14px; } .sidebar { position: static; margin-bottom: 18px; } .side-section { border-bottom: 0; padding-bottom: 0; } .side-label, .device-card, .side-note { display: none; } nav.tabs { display: flex; overflow-x: auto; gap: 5px; padding-bottom: 2px; min-width: 0; } nav.tabs [role=tab] { width: auto; min-width: max-content; text-align: center; } .workspace-head { display: block; } .page-subtitle { font-size: .86rem; } .keyboard-stage { padding: 12px 10px; border-radius: var(--r-md); } .inspector { gap: 8px 14px; } .inspector dl { margin-left: 0; } .card { padding: 16px; border-radius: var(--r-md); } .cols, #editor .ed-grid { grid-template-columns: minmax(0, 1fr); gap: 18px; } #editor .switch-card { max-width: 380px; margin: 0 auto; } #editor .sliders-grid { grid-template-columns: minmax(0, 1fr); } #keymap .remap-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } #keymap .knobrow { grid-template-columns: 1fr; } footer { padding-inline: 14px; } footer span:last-child { float: none; display: block; margin-top: 5px; } details { padding-inline: 14px; } }
+      @media (max-width: 760px) { .deck-tools { gap: 8px 10px; } .deck-tools .btn { width: auto; } .topbar { min-height: 66px; gap: 12px; flex-wrap: wrap; } .brand { min-width: 0; font-size: 1.1rem; } .header-context { display: none; } .top-actions { margin-left: auto; } .statusline { padding-block: 7px; align-items: flex-start; flex-direction: column; gap: 6px; } .chips { width: 100%; overflow-x: auto; } .app-grid { display: block; padding: 14px; } .sidebar { position: static; margin-bottom: 18px; } .side-section { border-bottom: 0; padding-bottom: 0; } .side-label, .device-card, .side-note { display: none; } nav.tabs { display: flex; overflow-x: auto; gap: 5px; padding-bottom: 2px; min-width: 0; } nav.tabs [role=tab] { width: auto; min-width: max-content; text-align: center; } .workspace-head { display: block; } .page-subtitle { font-size: .86rem; } .keyboard-stage { padding: 12px 10px; border-radius: var(--r-md); } .inspector { gap: 8px 14px; } .inspector dl { margin-left: 0; } .card { padding: 16px; border-radius: var(--r-md); } .cols, #editor .ed-grid { grid-template-columns: minmax(0, 1fr); gap: 18px; } #editor .switch-card { max-width: 380px; margin: 0 auto; } #editor .sliders-grid { grid-template-columns: minmax(0, 1fr); } #keymap .remap-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } #keymap .knobrow { grid-template-columns: 1fr; } footer { padding-inline: 14px; } footer span:last-child { float: none; display: block; margin-top: 5px; } details { padding-inline: 14px; } }
       @media (max-width: 430px) { .topbar { padding-inline: 14px; } .top-actions { width: 100%; flex-wrap: wrap; } .top-actions .seg { flex: 0 0 auto; } .top-actions .btn { width: 100%; } .page-title { font-size: 1.25rem; } .chips { flex-wrap: wrap; overflow: visible; } .chips span { flex: 0 0 auto; } #keymap .remap-grid { grid-template-columns: 1fr; } }
       @media (max-width: 700px) { .kb text.val { display: none; } }
       @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
@@ -371,7 +379,16 @@
         </aside>
         <section class="workspace">
           <div class="workspace-head"><h2 class="page-title">Настройки клавиатуры</h2><p class="page-subtitle">85 активных позиций · шаг 0.005 мм · запись в память устройства</p></div>
-          <section class="keyboard-stage" aria-label="Интерактивная схема клавиатуры"><div id="keyboard"></div>
+          <section class="keyboard-stage" aria-label="Интерактивная схема клавиатуры">
+            <div class="deck-tools" id="deck-tools" hidden>
+              <div class="seg" role="group" aria-label="Фильтр клавиш">
+                <button id="filter-all" aria-pressed="true">Все клавиши</button>
+                <button id="filter-diff" aria-pressed="false">Отличаются<span class="wide"> от заводских</span><span class="count" id="filter-count">0</span></button>
+              </div>
+              <button class="btn" id="reset-group" disabled>Сбросить группу</button>
+              <span class="deck-note" id="deck-note" role="status" aria-live="polite"></span>
+            </div>
+            <div id="keyboard"></div>
             <section class="inspector" id="inspector" aria-label="Выбранная клавиша"><div class="inspector-who"><b data-title>Нет клавиши</b><div class="sub" data-sub>Выберите клавишу на клавиатуре</div><span class="live-chip" data-live hidden>Сработала</span></div><dl><div><dt>Слот</dt><dd data-slot>—</dd></div><div><dt>HID usage</dt><dd data-usage>—</dd></div><div><dt>Актуация</dt><dd data-act>—</dd></div><div><dt>Rapid Trigger</dt><dd data-rt>—</dd></div></dl></section>
           </section>
           <div class="deck">

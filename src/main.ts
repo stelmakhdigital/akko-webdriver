@@ -25,7 +25,15 @@ import { buildSnapshot, diffSnapshot, parseSnapshot, sectionLabel, snapshotNote,
   SNAPSHOT_SLOTS, writeSnapshotSection, type SnapshotFile } from './protocol/snapshot'
 import type { KbOption, SleepTime } from './protocol/client'
 import type { LightSetting } from './protocol/light'
-import { DEFAULT_RAW, KEYMAP, setHint, type KeyDef } from './ui/model'
+import {
+  DEFAULT_RAW,
+  factoryResetValues,
+  KEYMAP,
+  nonFactorySlots,
+  setHint,
+  TRAVEL_PARAMS,
+  type KeyDef,
+} from './ui/model'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T
@@ -52,12 +60,8 @@ function logFrame(e: { dir: 'tx' | 'rx'; hex: string }) {
 }
 
 const MAGNET_PAGES = 4 // 128 slots on the wire
-const EDIT_PARAMS = [
-  MagnetParam.Trigger,
-  MagnetParam.Release,
-  MagnetParam.RtTrigger,
-  MagnetParam.RtRelease,
-] as const
+/** the four params this page reads, filters and resets */
+const EDIT_PARAMS = TRAVEL_PARAMS
 
 interface DeviceState {
   client: AkkoClient
@@ -157,7 +161,8 @@ const editor = createEditor($('editor'), {
       },
 })
 
-// initial paint: grey, unconfigured keyboard
+// initial paint: grey, unconfigured keyboard (no filter to compute yet:
+// setLinked(false) at the bottom of the page does the first refresh)
 view.update(new Uint16Array(128), 200)
 
 let picMode = false
@@ -310,6 +315,98 @@ for (const [i, b] of tabButtons.entries()) {
   })
 }
 
+/**
+ * Which keys the deck points at, and the group a reset would roll back.
+ *
+ * "Differs from factory" is the only grouping a person actually asks for after
+ * tuning a handful of keys by hand: it is what they would want to undo, and it
+ * is far smaller than "all keys", which is the only thing offered so far.
+ */
+const deckTools = $('deck-tools')
+const filterAll = $('filter-all') as HTMLButtonElement
+const filterDiff = $('filter-diff') as HTMLButtonElement
+const filterCount = $('filter-count')
+const resetGroupBtn = $('reset-group') as HTMLButtonElement
+const deckNote = $('deck-note')
+let group: 'all' | 'diff' = 'all'
+let diffSlots: number[] = []
+let confirmTimer = 0
+
+/** Recompute the group from the device state and repaint deck, counters, button. */
+function refreshFilter() {
+  diffSlots = state ? nonFactorySlots(state.live, EDIT_PARAMS) : []
+  filterCount.textContent = String(diffSlots.length)
+  const on = group === 'diff' && diffSlots.length > 0
+  filterAll.setAttribute('aria-pressed', String(!on))
+  filterDiff.setAttribute('aria-pressed', String(on))
+  filterDiff.disabled = diffSlots.length === 0
+  view.setFocus(on ? new Set(diffSlots) : null)
+  const canReset = state !== null && diffSlots.length > 0
+  resetGroupBtn.disabled = !canReset
+  if (!canReset) {
+    resetGroupBtn.removeAttribute('aria-confirm')
+    resetGroupBtn.textContent = 'Сбросить группу'
+    return
+  }
+  // a pending confirmation keeps its own wording until it expires
+  if (!resetGroupBtn.hasAttribute('aria-confirm'))
+    resetGroupBtn.textContent = `Сбросить группу (${diffSlots.length})`
+}
+
+function setGroup(next: 'all' | 'diff') {
+  if (group === next) return
+  group = next
+  window.clearTimeout(confirmTimer)
+  resetGroupBtn.removeAttribute('aria-confirm')
+  refreshFilter()
+  setHint(
+    deckNote,
+    next === 'diff'
+      ? `${diffSlots.length} клавиш отличаются от заводских — остальное приглушено`
+      : '',
+    'info',
+  )
+}
+
+filterAll.addEventListener('click', () => setGroup('all'))
+filterDiff.addEventListener('click', () => setGroup('diff'))
+
+/** Group reset: one more click confirms, and the click itself says what burns. */
+resetGroupBtn.addEventListener('click', async () => {
+  if (!state) return
+  if (!resetGroupBtn.hasAttribute('aria-confirm')) {
+    resetGroupBtn.setAttribute('aria-confirm', 'true')
+    resetGroupBtn.textContent = `Подтвердите: ${diffSlots.length} клавиш → заводское`
+    setHint(deckNote, 'Актуация, отпускание и RT вернутся к 2.00 мм и 0.10 мм. Кнопка отпустит через 6 с.', 'warn')
+    window.clearTimeout(confirmTimer)
+    confirmTimer = window.setTimeout(() => {
+      resetGroupBtn.removeAttribute('aria-confirm')
+      resetGroupBtn.textContent = `Сбросить группу (${diffSlots.length})`
+      setHint(deckNote, '', 'info')
+    }, 6000)
+    return
+  }
+  window.clearTimeout(confirmTimer)
+  const changes = factoryResetValues(state.live, diffSlots, EDIT_PARAMS)
+  resetGroupBtn.disabled = true
+  resetGroupBtn.removeAttribute('aria-confirm')
+  setHint(deckNote, `Сбрасываю ${diffSlots.length} клавиш…`, 'busy')
+  try {
+    await writeChanges(changes)
+    const left = nonFactorySlots(state.live, EDIT_PARAMS).length
+    group = 'all'
+    refreshFilter()
+    setHint(
+      deckNote,
+      left ? `Сброшено. Отличается ещё ${left} клавиш - перечитайте, если ждёте ноль.` : 'Группа сброшена к заводским ✓',
+      'ok',
+    )
+  } catch (e) {
+    refreshFilter()
+    setHint(deckNote, `Сброс не дошёл: ${e instanceof Error ? e.message : e}`, 'err')
+  }
+})
+
 /** Write changed (slot,param) values, then verify with a re-read. */
 async function writeChanges(
   changes: Array<{ slot: number; param: MagnetParam; raw: number }>,
@@ -346,10 +443,12 @@ async function writeChanges(
     }
     view.update(state.live[MagnetParam.Trigger]!, state.stepMult, state.live[MagnetParam.RtTrigger])
     refreshInspector()
+    refreshFilter()
     throw e
   }
   view.update(state.live[MagnetParam.Trigger]!, state.stepMult, state.live[MagnetParam.RtTrigger])
   refreshInspector()
+  refreshFilter()
   // Instrument feedback: flash the written keys briefly.
   for (const slot of new Set(changes.map((c) => c.slot))) {
     const g = document.querySelector<SVGGElement>(`.kb .key[data-slot="${slot}"]`)
@@ -404,8 +503,16 @@ function makeDemoClient(): AkkoClient {
     for (let i = 0; i < 128; i++) a[i] = base + ((i * 37) % span)
     return a
   }
-  t.setInitial(MagnetParam.Trigger, varied(180, 480))
-  t.setInitial(MagnetParam.Release, varied(180, 480))
+  // A board someone actually tuned: factory 2.00 mm everywhere, a handful of
+  // keys moved off it. Seeding every key with different values made the deck
+  // pretty and the "differs from factory" group meaningless.
+  const tuned = (custom: Array<[number, number]>) => {
+    const a = new Uint16Array(128).fill(DEFAULT_RAW.travel)
+    for (const [slot, raw] of custom) a[slot] = raw
+    return a
+  }
+  t.setInitial(MagnetParam.Trigger, tuned([[1, 240], [2, 150], [3, 150], [16, 300], [27, 520], [42, 100], [57, 250], [78, 600]]))
+  t.setInitial(MagnetParam.Release, tuned([[1, 340], [2, 250], [3, 250], [42, 200]]))
   const rtDemo = (custom: number[]) => {
     const a = new Uint16Array(128).fill(DEFAULT_RAW.rt)
     for (const s of custom) a[s] = 8 + (s % 5) * 4 // 0.04..0.16 мм, не заводские 0.10
@@ -580,6 +687,7 @@ async function attach(kb: AkkoClient) {
     state = { client: kb, stepMult: step, live, pairs, light: lightSetting, pic, kbOpt, sleep, rate }
     setLinked(true)
     view.update(live[MagnetParam.Trigger]!, step, live[MagnetParam.RtTrigger])
+    refreshFilter()
     view.setColors(picMap(pic))
     socd.refresh()
     view.setMarked(new Set(pairs.flatMap((p) => [p.a, p.b])))
@@ -741,6 +849,15 @@ function setLinked(on: boolean) {
   $('refresh').hidden = !on
   $('snapshot').hidden = !on
   $('snap-import').hidden = !on
+  // no board, no claims about its config: the filter row goes away with the data
+  deckTools.hidden = !on
+  if (!on) {
+    group = 'all'
+    window.clearTimeout(confirmTimer)
+    resetGroupBtn.removeAttribute('aria-confirm')
+    setHint(deckNote, '', 'info')
+    refreshFilter()
+  }
   watchBridgeInputs()
   // the board colour can only come from the device picture
   cmBtn.disabled = !on
@@ -882,6 +999,7 @@ function repaintFromState() {
   if (!state) return
   const trigger = state.live[MagnetParam.Trigger]
   if (trigger) view.update(trigger, state.stepMult, state.live[MagnetParam.RtTrigger])
+  refreshFilter()
   view.setColors(picMap(state.pic))
   view.setMarked(new Set(state.pairs.flatMap((p) => [p.a, p.b])))
   socd.refresh()

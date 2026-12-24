@@ -10,6 +10,10 @@ export interface KeyboardView {
   select: (slot: number | null) => void
   /** Outline slots that belong to a snap/SOCD pair. */
   setMarked: (slots: Set<number>) => void
+  /** Fade everything outside `slots`; null shows the whole deck again. Keys
+   *  stay clickable while faded: a filter points at keys, it does not remove
+   *  them from the board. */
+  setFocus: (slots: Set<number> | null) => void
   /** Currently selected slot (null = none). */
   currentSlot: () => number | null
   /** Animate a key press/release (pointer). */
@@ -280,6 +284,10 @@ export function renderKeyboard(
     setMarked(slots) {
       for (const [slot, el] of groups)
         el.g.classList.toggle('pair', slots.has(slot))
+    },
+    setFocus(slots) {
+      for (const [slot, el] of groups)
+        el.g.classList.toggle('faded', slots !== null && !slots.has(slot))
     },
     currentSlot: () => selected,
     press(slot, down) {
