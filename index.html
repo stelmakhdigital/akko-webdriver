@@ -190,10 +190,10 @@
       [data-msg].is-busy:not(:empty), [data-status].is-busy:not(:empty) { color: var(--text); border-color: var(--line-strong); background: var(--surface-hover); animation: hint-pulse 1.15s ease-in-out infinite; }
       @keyframes hint-pulse { 0%, 100% { border-color: var(--line-strong); } 50% { border-color: var(--accent); } }
 
-      .slider { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; align-items: center; margin: 14px 0; max-width: 460px; }
+      .slider { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 12px; align-items: center; margin: 14px 0; max-width: 460px; min-width: 0; }
       .slider > span { color: var(--muted); font-size: .88rem; }
       .slider output { color: var(--accent); font: .78rem var(--font-mono); text-align: right; }
-      .slider input { grid-column: 1 / -1; width: 100%; }
+      .slider input { grid-column: 1 / -1; width: 100%; min-width: 0; }
       .range-ends { display: flex; justify-content: space-between; color: var(--faint); font: .68rem var(--font-mono); }
       input[type=range] { height: 26px; margin: 0; appearance: none; background: transparent; cursor: pointer; }
       input[type=range]::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(90deg, var(--accent) var(--fill, 0%), var(--surface-hover) var(--fill, 0%)); }
@@ -253,7 +253,31 @@
       #editor .rt { display: contents; } #editor .rt-head { grid-column: 1 / -1; margin-top: 8px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--faint); font: 600 .7rem var(--font-mono); letter-spacing: .12em; text-transform: uppercase; }
       #editor .ed-foot { display: flex; align-items: center; justify-content: space-between; gap: 14px 24px; flex-wrap: wrap; margin-top: 18px; }
       #editor .ed-foot .btns { margin-top: 0; }
-      #editor .colorrow { display: flex; align-items: center; gap: 10px; } #editor .colorrow span { color: var(--muted); font-size: .84rem; white-space: nowrap; } #editor .colorrow input[type=color] { width: 52px; }
+      #editor .colorrow { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; }
+
+      /* snapshot restore: a review before a write, not a confirmation box */
+      .diff { width: min(680px, calc(100vw - 28px)); padding: 0; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface-raised); color: var(--text); box-shadow: 0 24px 60px rgba(0,0,0,.55); }
+      .diff::backdrop { background: rgba(4,8,11,.72); }
+      .diff-title { margin: 0; padding: 18px 20px 6px; font-size: 1.06rem; font-weight: 600; }
+      .diff-note { margin: 0; padding: 0 20px 12px; color: var(--faint); font: .72rem var(--font-mono); }
+      .diff-body { max-height: min(52vh, 460px); overflow-y: auto; padding: 0 20px; border-top: 1px solid var(--line); }
+      .diff-sec { padding: 13px 0; border-bottom: 1px solid var(--line); }
+      .diff-sec:last-child { border-bottom: 0; }
+      .diff-sec .check { display: flex; align-items: center; gap: 9px; cursor: pointer; }
+      .diff-sec .check b { font-size: .9rem; font-weight: 600; }
+      .diff-sec .detail { margin-left: auto; color: var(--accent); font: .72rem var(--font-mono); }
+      .diff-rows { margin: 9px 0 0; padding: 0; list-style: none; display: grid; gap: 3px; }
+      .diff-rows li { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 12px; align-items: baseline; padding: 2px 0; font: .76rem var(--font-mono); }
+      .diff-rows li > i { color: var(--muted); font-style: normal; }
+      .diff-rows li > b { color: var(--accent); font-weight: 600; }
+      .diff-rows li > span { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .diff-rows .head { color: var(--faint); font-size: .64rem; letter-spacing: .1em; text-transform: uppercase; }
+      .diff-rows .head i, .diff-rows .head b { color: var(--faint); font-weight: 500; }
+      .diff-rows .more { grid-template-columns: 1fr; color: var(--faint); }
+      .diff-empty { margin: 22px 0; color: var(--muted); text-align: center; }
+      .diff-foot { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 20px; border-top: 1px solid var(--line); }
+      .diff-sum { color: var(--faint); font: .72rem var(--font-mono); }
+      .diff-foot .btns { margin-left: auto; } #editor .colorrow span { color: var(--muted); font-size: .84rem; white-space: nowrap; } #editor .colorrow input[type=color] { width: 52px; }
       #socd .pairs, #macro .steps, #keymap .diffs { display: flex; flex-direction: column; gap: 7px; }
       #socd .pair, #macro .step, #keymap .diffs .step { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-raised); font-size: .86rem; }
       #socd .pair button, #macro .step button { min-height: 0; padding: 4px 9px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--err); }
@@ -286,10 +310,10 @@
 
       /* the diagram column needs ~300px: below that the editor stacks */
       @media (max-width: 1180px) { #editor .ed-grid { grid-template-columns: minmax(0, 1fr); } #editor .switch-card { max-width: 460px; } }
-      @media (max-width: 900px) { #editor .sliders-grid { grid-template-columns: 1fr; } }
+      @media (max-width: 900px) { #editor .sliders-grid { grid-template-columns: minmax(0, 1fr); } }
       @media (max-width: 1080px) { .app-grid { grid-template-columns: 176px minmax(0, 1fr); gap: 16px; padding: 18px; } .topbar { padding-inline: 18px; } .statusline { padding-inline: 18px; } }
-      @media (max-width: 760px) { .topbar { min-height: 66px; gap: 12px; flex-wrap: wrap; } .brand { min-width: 0; font-size: 1.1rem; } .header-context { display: none; } .top-actions { margin-left: auto; } .statusline { padding-block: 7px; align-items: flex-start; flex-direction: column; gap: 6px; } .chips { width: 100%; overflow-x: auto; } .app-grid { display: block; padding: 14px; } .sidebar { position: static; margin-bottom: 18px; } .side-section { border-bottom: 0; padding-bottom: 0; } .side-label, .device-card, .side-note { display: none; } nav.tabs { display: flex; overflow-x: auto; gap: 5px; padding-bottom: 2px; } nav.tabs [role=tab] { width: auto; min-width: max-content; text-align: center; } .workspace-head { display: block; } .page-subtitle { font-size: .86rem; } .keyboard-stage { padding: 12px 10px; border-radius: var(--r-md); } .inspector { gap: 8px 14px; } .inspector dl { margin-left: 0; } .card { padding: 16px; border-radius: var(--r-md); } .cols, #editor .ed-grid { grid-template-columns: 1fr; gap: 18px; } #editor .switch-card { max-width: 380px; margin: 0 auto; } #editor .sliders-grid { grid-template-columns: 1fr; } #keymap .remap-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } #keymap .knobrow { grid-template-columns: 1fr; } footer { padding-inline: 14px; } footer span:last-child { float: none; display: block; margin-top: 5px; } details { padding-inline: 14px; } }
-      @media (max-width: 430px) { .topbar { padding-inline: 14px; } .top-actions { width: 100%; } .top-actions .btn { width: 100%; } .page-title { font-size: 1.25rem; } .chips span { flex: 0 0 auto; } #keymap .remap-grid { grid-template-columns: 1fr; } }
+      @media (max-width: 760px) { .topbar { min-height: 66px; gap: 12px; flex-wrap: wrap; } .brand { min-width: 0; font-size: 1.1rem; } .header-context { display: none; } .top-actions { margin-left: auto; } .statusline { padding-block: 7px; align-items: flex-start; flex-direction: column; gap: 6px; } .chips { width: 100%; overflow-x: auto; } .app-grid { display: block; padding: 14px; } .sidebar { position: static; margin-bottom: 18px; } .side-section { border-bottom: 0; padding-bottom: 0; } .side-label, .device-card, .side-note { display: none; } nav.tabs { display: flex; overflow-x: auto; gap: 5px; padding-bottom: 2px; min-width: 0; } nav.tabs [role=tab] { width: auto; min-width: max-content; text-align: center; } .workspace-head { display: block; } .page-subtitle { font-size: .86rem; } .keyboard-stage { padding: 12px 10px; border-radius: var(--r-md); } .inspector { gap: 8px 14px; } .inspector dl { margin-left: 0; } .card { padding: 16px; border-radius: var(--r-md); } .cols, #editor .ed-grid { grid-template-columns: minmax(0, 1fr); gap: 18px; } #editor .switch-card { max-width: 380px; margin: 0 auto; } #editor .sliders-grid { grid-template-columns: minmax(0, 1fr); } #keymap .remap-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } #keymap .knobrow { grid-template-columns: 1fr; } footer { padding-inline: 14px; } footer span:last-child { float: none; display: block; margin-top: 5px; } details { padding-inline: 14px; } }
+      @media (max-width: 430px) { .topbar { padding-inline: 14px; } .top-actions { width: 100%; flex-wrap: wrap; } .top-actions .seg { flex: 0 0 auto; } .top-actions .btn { width: 100%; } .page-title { font-size: 1.25rem; } .chips { flex-wrap: wrap; overflow: visible; } .chips span { flex: 0 0 auto; } #keymap .remap-grid { grid-template-columns: 1fr; } }
       @media (max-width: 700px) { .kb text.val { display: none; } }
       @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
       @media (prefers-contrast: more) { :root { --muted: #c2cdd2; --faint: #a7b8c1; --line: #43525d; --line-strong: #596a75; } }
@@ -332,6 +356,8 @@
           <p class="side-note">Значения пишутся прямо в память клавиатуры, без промежуточных профилей.</p>
           <section class="side-util">
             <button class="btn" id="snapshot" hidden>Скачать снимок JSON</button>
+            <button class="btn" id="snap-import" hidden>Восстановить из снимка</button>
+            <input type="file" id="snap-file" accept="application/json,.json" hidden>
             <p class="side-note" data-msg id="snap-msg"></p>
           </section>
           <section class="side-util">
@@ -361,6 +387,20 @@
       </main>
       <footer><span>Akko 5075 V5 TMR · магнитная клавиатура · TMR, RT 0.005 мм</span><span>WebHID · Chromium</span></footer>
       <details id="diag" hidden><summary>Диагностика обмена</summary><div id="diag-note"></div><div id="frames"></div></details>
+
+      <dialog id="snap-diff" class="diff" aria-labelledby="diff-title">
+        <h2 id="diff-title" class="diff-title">Отличия снимка от клавиатуры</h2>
+        <p class="diff-note" data-note></p>
+        <div class="diff-body" data-sections></div>
+        <p class="side-note" data-msg role="status" aria-live="polite"></p>
+        <div class="diff-foot">
+          <span class="diff-sum" data-summary></span>
+          <div class="btns">
+            <button class="btn" data-cancel>Отмена</button>
+            <button class="btn primary" data-apply disabled>Записать выбранное</button>
+          </div>
+        </div>
+      </dialog>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

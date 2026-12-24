@@ -20,6 +20,9 @@ import { createKeymapPanel } from './ui/keymap'
 import { createFirmwarePanel } from './ui/firmware'
 import { createLivePresses } from './ui/live'
 import { parseTravelReport } from './protocol/input'
+import { createSnapshotPanel } from './ui/snapshot'
+import { buildSnapshot, diffSnapshot, parseSnapshot, sectionLabel, snapshotNote,
+  SNAPSHOT_SLOTS, writeSnapshotSection, type SnapshotFile } from './protocol/snapshot'
 import type { KbOption, SleepTime } from './protocol/client'
 import type { LightSetting } from './protocol/light'
 import { DEFAULT_RAW, KEYMAP, setHint, type KeyDef } from './ui/model'
@@ -737,6 +740,7 @@ function setLinked(on: boolean) {
   $('devlink').textContent = on ? (linkedVia === 'bridge' ? `мост ${safeHost(bridgeUrl())}` : 'WebHID') : 'нет связи'
   $('refresh').hidden = !on
   $('snapshot').hidden = !on
+  $('snap-import').hidden = !on
   watchBridgeInputs()
   // the board colour can only come from the device picture
   cmBtn.disabled = !on
@@ -817,34 +821,36 @@ $('hidapply').addEventListener('click', async () => {
   await connect()
 })
 
-/** Read-only record of what the board currently reports: a diffable artifact
- *  for the user, not a restore path (Akko Cloud stays the recovery tool). */
+/** What the device line of the header says, captured into the file so a later
+ *  import can explain where the numbers came from. */
+function snapshotDevice() {
+  // the chip shows "v1298 · шаг 0.005 мм"; the step belongs in rawStep, and a
+  // file that repeats it inside `firmware` reads wrong on a board with another step
+  const fwLine = ($('fw').textContent ?? '').split(' · ')[0]
+  return {
+    model: $('model').textContent,
+    firmware: fwLine || null,
+    profile: $('profile').textContent,
+    reportRateHz: state?.rate ?? null,
+    rawStep: state?.stepMult ?? 200,
+  }
+}
+
+/** Snapshot of what the board reports. The same builder feeds the restore path:
+ *  a file this page writes has to be a file this page can read back, or the only
+ *  way out of a bad write is rebuilding the config by hand somewhere else. */
 function downloadSnapshot() {
   if (!state) return
-  const mmArr = (param: MagnetParam) =>
-    Array.from(state!.live[param] ?? [], (raw) => Number((raw / state!.stepMult).toFixed(3)))
-  const snap = {
-    kind: 'akko-5075-v5-tmr-snapshot',
-    takenAt: new Date().toISOString(),
-    device: {
-      model: $('model').textContent,
-      firmware: $('fw').textContent,
-      profile: $('profile').textContent,
-      reportRateHz: state.rate ?? null,
-      rawStep: state.stepMult,
-    },
-    magnetism: {
-      triggerMm: mmArr(MagnetParam.Trigger),
-      releaseMm: mmArr(MagnetParam.Release),
-      rtDownMm: mmArr(MagnetParam.RtTrigger),
-      rtUpMm: mmArr(MagnetParam.RtRelease),
-    },
-    snapPairs: state.pairs,
-    light: state.light ?? null,
-    picture: state.pic ? Array.from(state.pic) : null,
-    kbOption: state.kbOpt ?? null,
-    sleep: state.sleep ?? null,
-  }
+  const snap = buildSnapshot({
+    device: snapshotDevice(),
+    stepMult: state.stepMult,
+    live: state.live,
+    pairs: state.pairs,
+    light: state.light,
+    pic: state.pic,
+    kbOpt: state.kbOpt,
+    sleep: state.sleep,
+  })
   const stamp = snap.takenAt.replace(/[:]/g, '-').slice(0, 19)
   const url = URL.createObjectURL(new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' }))
   const a = document.createElement('a')
@@ -852,8 +858,111 @@ function downloadSnapshot() {
   a.download = `akko-5075-${stamp}.json`
   a.click()
   URL.revokeObjectURL(url)
-  setHint($('snap-msg'), 'Снимок сохранён ✓', 'ok')
+  setHint($('snap-msg'), `Снимок сохранён ✓ 4 параметра x ${SNAPSHOT_SLOTS} клавиш - им же и возвращается.`, 'ok')
 }
+
+const keyLabel = (slot: number) => KEYMAP.find((k) => k.slot === slot)?.label ?? `слот ${slot}`
+
+function currentState() {
+  if (!state) throw new Error('нет устройства')
+  return {
+    stepMult: state.stepMult,
+    live: state.live,
+    pairs: state.pairs,
+    light: state.light,
+    pic: state.pic,
+    kbOpt: state.kbOpt,
+    sleep: state.sleep,
+    rate: state.rate,
+  }
+}
+
+/** Repaint everything that shows a device value, from the state we just read. */
+function repaintFromState() {
+  if (!state) return
+  const trigger = state.live[MagnetParam.Trigger]
+  if (trigger) view.update(trigger, state.stepMult, state.live[MagnetParam.RtTrigger])
+  view.setColors(picMap(state.pic))
+  view.setMarked(new Set(state.pairs.flatMap((p) => [p.a, p.b])))
+  socd.refresh()
+  if (state.light) light.show(state.light)
+  system.show(state.kbOpt, state.sleep, state.rate)
+  refreshInspector()
+  const shown = KEYMAP.find((k) => k.slot === (view.currentSlot() ?? -1))
+  if (shown) editor.show(shown, state.stepMult)
+}
+
+let pendingSnap: SnapshotFile | null = null
+
+/** Writes only what the review had ticked, in the order it was shown, and stops
+ *  at the first refusal: a half-applied config is reported as half-applied. */
+async function applySections(ids: string[], say: (text: string) => void): Promise<{ applied: number; total: number; error?: string }> {
+  if (!state || !pendingSnap) return { applied: 0, total: ids.length, error: 'клавиатура не подключена' }
+  const st = state
+  const snap = pendingSnap
+  let applied = 0
+  try {
+    for (const id of ids) {
+      say(`Применяю: ${sectionLabel(id)}…`)
+      if (await writeSnapshotSection(st, snap, id, MAGNET_PAGES)) applied++
+    }
+    finishRestore()
+    return { applied, total: ids.length }
+  } catch (e) {
+    // Whatever was written stays written: re-read the board so the screen cannot
+    // show values it does not have, then say exactly where it stopped.
+    try {
+      await reloadDeviceState()
+    } catch {
+      /* a board that answers nothing keeps the screen as it is */
+    }
+    finishRestore()
+    return { applied, total: ids.length, error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+/** Chip + panels in step with whatever the board ended up holding. */
+function finishRestore() {
+  const hz = state?.rate
+  $('rate').textContent = hz ? `${hz >= 1000 ? hz / 1000 + 'k' : hz} Гц` : '—'
+  repaintFromState()
+}
+
+/** Re-read the parts a failed write may have left half-changed. */
+async function reloadDeviceState() {
+  if (!state) return
+  state.live = await readAllMagnetism(state.client)
+  state.pairs = await state.client.listSnapPairs()
+  state.light = await state.client.getLightSetting()
+  state.pic = await state.client.getLightPicBytes()
+}
+
+const snapshotPanel = createSnapshotPanel($('snap-diff') as unknown as HTMLDialogElement, {
+  ready: () => state !== null,
+  diffOf: (snap) => ({
+    sections: diffSnapshot(snap, currentState(), keyLabel),
+    notes: snapshotNote(snap, currentState()),
+  }),
+  apply: applySections,
+  report: (text, ok) => setHint($('snap-msg'), text, ok ? 'ok' : 'err'),
+})
+
+// Restoring is deliberately two steps: pick a file, then review the difference.
+$('snap-import').addEventListener('click', () => $('snap-file').click())
+$('snap-file').addEventListener('change', async (e) => {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  setHint($('snap-msg'), 'Читаю снимок…', 'busy')
+  const parsed = parseSnapshot(await file.text())
+  ;(e.target as HTMLInputElement).value = '' // the same file must be re-readable
+  if (!parsed.ok) {
+    setHint($('snap-msg'), `Снимок не принят: ${parsed.error}`, 'err')
+    return
+  }
+  pendingSnap = parsed.snap
+  snapshotPanel.open(parsed.snap)
+  setHint($('snap-msg'), '', 'info')
+})
 
 $('snapshot').addEventListener('click', downloadSnapshot)
 
