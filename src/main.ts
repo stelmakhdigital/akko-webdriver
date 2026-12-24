@@ -22,7 +22,6 @@ import { createMacroPanel } from './ui/macro'
 import { createKeymapPanel } from './ui/keymap'
 import { createFirmwarePanel } from './ui/firmware'
 import { createLivePresses } from './ui/live'
-import { parseTravelReport } from './protocol/input'
 import { createSnapshotPanel } from './ui/snapshot'
 import { buildSnapshot, diffSnapshot, parseSnapshot, sectionLabel, snapshotNote,
   SNAPSHOT_SLOTS, writeSnapshotSection, type SnapshotFile } from './protocol/snapshot'
@@ -166,6 +165,12 @@ const editor = createEditor($('editor'), {
       },
   // a mock board presses nothing: only real hardware may hold the page still
   boardPresence: () => (state ? (DEMO ? 'demo' : 'real') : 'none'),
+  // the digital press reports stay true while a key is held, and travel frames do
+  // not: this is what tells a resting stem apart from a key still under a finger
+  deviceHeld: (slot) => {
+    const usage = KEYMAP.find((k) => k.slot === slot)?.usage
+    return usage !== null && usage !== undefined && live.held().has(usage)
+  },
 })
 
 // initial paint: grey, unconfigured keyboard (no filter to compute yet:
@@ -759,18 +764,11 @@ const live = createLivePresses({
   editor,
   pick: pickKey,
   typing: isTyping,
-  // vendor channel: hand the analog travel straight to the cutaway
-  travel(_reportId, payload) {
-    const t = parseTravelReport(payload, state?.stepMult ?? 200)
-    if (!t) return
-    // the frame names the key it is moving, so the cutaway follows the finger
-    // instead of animating whatever was clicked last
-    if (t.slot !== null && view.currentSlot() !== t.slot && !isTyping()) {
-      const key = KEYMAP.find((k) => k.slot === t.slot)
-      if (key) pickKey(key)
-    }
-    editor.liveTravel(t.mm)
+  // the analog channel already names its key and depth: the cutaway just moves
+  travel(mm) {
+    editor.liveTravel(mm)
   },
+  stepMult: () => state?.stepMult ?? 200,
   // the chip means "travel passed the configured actuation point"
   chip(on) {
     const chip = document.querySelector<HTMLElement>('#inspector [data-live]')
@@ -784,7 +782,7 @@ const live = createLivePresses({
 })
 
 function subscribeKeyboardReports(raw: WebHidTransport): () => void {
-  return raw.onKeyboardReport((reportId, data, kind) => live.apply(reportId, data, kind))
+  return raw.onKeyboardReport((reportId, data, kind, source) => live.apply(reportId, data, kind, source))
 }
 
 async function attach(kb: AkkoClient) {
@@ -976,7 +974,8 @@ function watchBridgeInputs() {
       roundTrip = roundTrip ? roundTrip * 0.8 + (performance.now() - started) * 0.2 : performance.now() - started
       if (++ticks % 50 === 0)
         setHint($('hid-msg'), `Нажатия в реальном времени: ${nodes} · ответ моста ~${Math.round(roundTrip)} мс`, 'ok')
-      for (const r of reports) live.apply(r.reportId, r.data, r.kind)
+      // one source: the bridge mirrors every interface through one endpoint
+      for (const r of reports) live.apply(r.reportId, r.data, r.kind, 'bridge')
     } finally {
       bridgePollBusy = false
     }

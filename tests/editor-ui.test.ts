@@ -9,6 +9,8 @@ const key = KEYMAP.find((k) => k.x !== null)!
 
 interface Ctl {
   dispose: () => void
+  setLiveTravelUi: (on: boolean) => void
+  liveTravel: (mm: number) => void
   ranges: HTMLInputElement[]
   outputs: HTMLElement[]
   buttons: HTMLButtonElement[]
@@ -19,7 +21,11 @@ interface Ctl {
 }
 
 /** Mount the panel the way main.ts does: create, then immediately select a key. */
-function mount(opts: { online: boolean; raw?: number | ((p: MagnetParam) => number) }): Ctl {
+function mount(opts: {
+  online: boolean
+  raw?: number | ((p: MagnetParam) => number)
+  deviceHeld?: (slot: number) => boolean
+}): Ctl {
   document.body.innerHTML = '<section id="editor"></section>'
   const host = document.getElementById('editor')!
   const fixed = typeof opts.raw === 'function' ? null : opts.raw ?? 400
@@ -30,12 +36,16 @@ function mount(opts: { online: boolean; raw?: number | ((p: MagnetParam) => numb
     getRaw: (_slot, param) => rawOf(param),
     apply: async () => {},
     rtSupported: () => true,
+    setLiveTravel: async () => {},
+    deviceHeld: opts.deviceHeld,
   })
   editor.show(key, 200)
   mounted.push(editor)
 
   return {
     dispose: () => editor.dispose(),
+    setLiveTravelUi: (on) => editor.setLiveTravelUi(on),
+    liveTravel: (mm) => editor.liveTravel(mm),
     ranges: Array.from(host.querySelectorAll<HTMLInputElement>('input[type=range]')),
     outputs: Array.from(host.querySelectorAll<HTMLElement>('.slider output')),
     buttons: Array.from(host.querySelectorAll<HTMLButtonElement>('.btns button')),
@@ -106,6 +116,43 @@ describe('keycap cutaway states', () => {
       expect(pos()).toBe('0.00 мм') // the intro waits 450 ms
       vi.advanceTimersToNextTimer()
       expect(pos()).toBe('3.40 мм') // cap fully down
+    } finally {
+      restore()
+      vi.useRealTimers()
+    }
+  })
+
+  /* The board stops sending travel frames while a key sits at the bottom without
+     moving. Parking the stem on that silence looked like a broken key: pressed,
+     released, pressed - while the finger never left the cap. */
+  it('holds the stem down through a quiet channel while the key is pressed', () => {
+    vi.useFakeTimers()
+    const restore = reducedMotion()
+    try {
+      const c = mount({ online: true, deviceHeld: () => true })
+      c.setLiveTravelUi(true)
+      c.liveTravel(2.5)
+      expect(pos()).toBe('2.50 мм')
+      vi.advanceTimersByTime(900)
+      expect(pos()).toBe('2.50 мм') // the finger is still down
+    } finally {
+      restore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('parks the stem on silence once the device let the key go', () => {
+    vi.useFakeTimers()
+    const restore = reducedMotion()
+    try {
+      const held = false
+      const c = mount({ online: true, deviceHeld: () => held })
+      c.setLiveTravelUi(true)
+      c.liveTravel(2.5)
+      expect(pos()).toBe('2.50 мм')
+      vi.advanceTimersByTime(900)
+      expect(pos()).toBe('0.00 мм') // released: the cutaway returns to rest
+      expect(document.querySelector('#editor [data-state]')?.textContent).toBe('Отпущена')
     } finally {
       restore()
       vi.useRealTimers()

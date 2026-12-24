@@ -16,7 +16,6 @@ import { createEditor } from '../src/ui/editor'
 import { renderKeyboard } from '../src/ui/keyboard'
 import { createLivePresses } from '../src/ui/live'
 import { KEYMAP, type KeyDef } from '../src/ui/model'
-import { parseTravelReport } from '../src/protocol/input'
 
 /** Boot report (id 0): modifiers, reserved, six keycodes. */
 const boot = (mods: number, ...keys: number[]) =>
@@ -75,22 +74,12 @@ function mount(start: KeyDef, liveTravelHook?: (on: boolean) => Promise<void>) {
   const live = createLivePresses({
     view,
     editor,
-    travel(_id, payload) {
-      const t = parseTravelReport(payload, 200)
-      if (!t) return
-      // same rule main.ts uses: the analog frame moves the selection to its key
-      if (t.slot !== null && view.currentSlot() !== t.slot && !isTyping()) {
-        const key = KEYMAP.find((k) => k.slot === t.slot)
-        if (key) {
-          picked.push(key)
-          selected = key
-          view.select(key.slot)
-          editor.show(key, 200)
-        }
-      }
-      samples.push(t.mm)
-      editor.liveTravel(t.mm)
+    // live.ts owns the follow-the-finger rule now; the harness just records depth
+    travel(mm) {
+      samples.push(mm)
+      editor.liveTravel(mm)
     },
+    stepMult: () => 200,
     pick: (k) => {
       picked.push(k)
       selected = k
@@ -106,9 +95,10 @@ function mount(start: KeyDef, liveTravelHook?: (on: boolean) => Promise<void>) {
   editor.show(start, 200)
   mounted.push(editor)
   const cap = (slot: number) => document.querySelector<SVGGElement>(`#keyboard g[data-slot="${slot}"]`)!
+  const heldHas = (usage: number) => live.held().has(usage)
   const liveBox = document.querySelector<HTMLInputElement>('#editor [data-live]')!
   const liveState = () => document.querySelector<HTMLElement>('#editor [data-live-state]')!.textContent
-  return { live, picked, selected: () => selected, cap, chip, state, pos, liveBox, samples, liveState }
+  return { live, picked, selected: () => selected, cap, chip, state, pos, liveBox, samples, liveState, heldHas }
 }
 
 /** the cutaway schedules an intro press; a pending one must not outlive the test */
@@ -286,3 +276,53 @@ describe('analog travel from the vendor channel', () => {
     expect(document.querySelector('#editor [data-msg]')?.textContent).toMatch(/не включился/)
   })
 })
+
+describe('several interfaces of one board', () => {
+  /* Chromium hands the same keyboard over as several HIDDevice objects, so an
+     empty report from one of them must not wipe what another one still holds:
+     that fight is what made a held key flicker between pressed and released. */
+  it('keeps a key held while another interface reports nothing', () => {
+    const m = mount(E)
+    m.live.apply(1, bitmap(A.usage!), 'kbd', 'iface0:38ee:1')
+    expect(m.cap(A.slot).classList.contains('held')).toBe(true)
+
+    m.live.apply(1, bitmap(), 'kbd', 'iface1:38ee:1')
+    expect(m.cap(A.slot).classList.contains('held')).toBe(true)
+    expect(m.heldHas(A.usage!)).toBe(true)
+
+    // the interface that claimed it is the one that lets go
+    m.live.apply(1, bitmap(), 'kbd', 'iface0:38ee:1')
+    expect(m.cap(A.slot).classList.contains('held')).toBe(false)
+  })
+
+  it('the last interface holding a key is the one that clears it', () => {
+    const m = mount(E)
+    m.live.apply(0, boot(0, E.usage!), 'kbd', 'iface0')
+    m.live.apply(1, bitmap(E.usage!), 'kbd', 'iface1')
+    expect(m.cap(E.slot).classList.contains('held')).toBe(true)
+
+    m.live.apply(0, boot(0), 'kbd', 'iface0')
+    expect(m.cap(E.slot).classList.contains('held')).toBe(true)
+    m.live.apply(1, bitmap(), 'kbd', 'iface1')
+    expect(m.cap(E.slot).classList.contains('held')).toBe(false)
+  })
+
+  /* The board keeps pushing frames for keys that are not moving. Following those
+     would hop the cutaway to another key mid-press, where the same depth reads
+     as pressed and then as released. */
+  it('does not let an idle frame pick which key is shown', () => {
+    const m = mount(E, async () => {})
+    m.liveBox.checked = true
+    void m.liveBox.dispatchEvent(new Event('change'))
+    const digit6 = KEYMAP.find((k) => k.slot === 37)!
+
+    m.live.apply(5, travel(0, digit6.slot), 'vendor')
+    expect(m.selected()).toBe(E) // a beat that says "nothing moving" is not a finger
+    m.live.apply(5, travel(0.02, digit6.slot), 'vendor')
+    expect(m.selected()).toBe(E)
+
+    m.live.apply(5, travel(1.4, digit6.slot), 'vendor')
+    expect(m.selected()).toBe(digit6) // a real movement still moves the cutaway
+  })
+})
+

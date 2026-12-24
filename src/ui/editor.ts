@@ -20,6 +20,10 @@ export interface EditorHooks {
   setLiveTravel?: (on: boolean) => Promise<void>
   /** A board, a mock, or nothing: decides whether page keys may be held back. */
   boardPresence?: () => BoardPresence
+  /** The device still reports `slot` as pressed. Travel frames stop while a key is
+   *  held at the bottom, and without this the stem would park at rest under a
+   *  finger that never left - a held key looked pressed, released, pressed. */
+  deviceHeld?: (slot: number) => boolean
 }
 
 interface Slider {
@@ -368,8 +372,10 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
   let quietTimer = 0
 
   /** The hardware owns the stem while streaming: no tween may fight the board.
-   *  A quiet channel (released key, dropped report, unplugged bridge) parks the
-   *  cutaway back at rest instead of leaving the key stuck half down. */
+   *  A quiet channel parks the cutaway back at rest instead of leaving the key
+   *  stuck half down - but only when the board itself has let the key go, because
+   *  a key held at the bottom stops producing travel frames while it is not
+   *  moving, and parking there is the flicker people call "the key is jumping". */
   function setStreaming(on: boolean) {
     streaming = on
     window.clearInterval(quietTimer)
@@ -379,7 +385,13 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
     }
     lastSampleAt = performance.now()
     quietTimer = window.setInterval(() => {
-      if (performance.now() - lastSampleAt > 400) setTravel(0)
+      if (performance.now() - lastSampleAt <= 400) return
+      const slot = current?.slot
+      if (slot !== undefined && h.deviceHeld?.(slot)) {
+        lastSampleAt = performance.now() // the finger is still down: hold what we saw
+        return
+      }
+      setTravel(0)
     }, 120)
   }
 

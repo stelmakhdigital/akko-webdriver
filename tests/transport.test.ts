@@ -372,6 +372,39 @@ describe('presses arrive from the board\'s other interfaces', () => {
     })
   })
 
+  it('prefers the interface Chromium described over a blind one', async () => {
+    const described = new FakeInputDevice()
+    described.collections = [collections.keyboard]
+    const blind = new FakeInputDevice()
+    blind.collections = []
+    const t = await WebHidTransport.fromDevice(featureIface())
+    await withDevices([blind, described], async () => {
+      expect(await t.attachPeers()).toBe(1)
+      expect(t.inputDevices()).toContain(described as unknown as HIDDevice)
+      expect(t.inputDevices()).not.toContain(blind as unknown as HIDDevice)
+      // a blind interface of this board may use ids 0/1/5 for something else,
+      // so opening it at all is only worth it when nothing described exists
+      expect(blind.opened).toBe(false)
+    })
+  })
+
+  it('opens a blind interface only when nothing described carries presses', async () => {
+    const blind = new FakeInputDevice()
+    blind.collections = []
+    const mute = new FakeInputDevice()
+    mute.collections = [{ usagePage: 0x0c, usage: 0x01, reportIds: [2] }]
+    const t = await WebHidTransport.fromDevice(featureIface())
+    await withDevices([mute, blind], async () => {
+      expect(await t.attachPeers()).toBe(1)
+      expect(t.inputDevices()).toContain(blind as unknown as HIDDevice)
+      expect(mute.opened).toBe(false)
+      const seen: InputChannel[] = []
+      t.onKeyboardReport((_id, _d, kind) => seen.push(kind))
+      blind.emitReport(1, new Uint8Array(15))
+      expect(seen).toEqual(['kbd'])
+    })
+  })
+
   it('a peer held by another driver does not break the rest', async () => {
     const busy = new FakeInputDevice()
     busy.collections = [collections.keyboard]

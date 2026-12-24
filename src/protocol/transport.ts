@@ -134,12 +134,24 @@ export class WebHidTransport implements FeatureTransport {
   async attachPeers(): Promise<number> {
     const nav = navigator as Navigator & { hid?: HID }
     if (!nav.hid) return 0
-    const peers: HIDDevice[] = []
+    const described: HIDDevice[] = []
+    const blind: HIDDevice[] = []
     for (const d of await nav.hid.getDevices().catch(() => [])) {
       if (d === this.dev) continue
       if (d.vendorId !== this.dev.vendorId || d.productId !== this.dev.productId) continue
-      const described = (d.collections?.length ?? 0) > 0
-      if (described && inputChannels(d).size === 0) continue
+      if ((d.collections?.length ?? 0) > 0) {
+        if (inputChannels(d).size > 0) described.push(d)
+      } else {
+        blind.push(d)
+      }
+    }
+    // An interface whose collections Chromium described tells us which report ids
+    // carry press state. A blind one tells us nothing, and this board also has
+    // interfaces that use ids 0/1/5 for something else: decoding those as key
+    // bitmaps invents presses. Blind interfaces stay the last resort they were,
+    // for builds that describe nothing at all.
+    const peers: HIDDevice[] = []
+    for (const d of described.length ? described : blind) {
       if (!d.opened) {
         try {
           await d.open()
@@ -172,19 +184,38 @@ export class WebHidTransport implements FeatureTransport {
    *  collections (press/release) and the vendor one (whose report 5 carries the
    *  analog travel of a moving key). An interface Chromium did not describe at
    *  all is read through FALLBACK_CHANNELS rather than ignored. */
-  onKeyboardReport(cb: (reportId: number, data: Uint8Array, kind: InputChannel) => void): () => void {
+  onKeyboardReport(cb: (reportId: number, data: Uint8Array, kind: InputChannel, source: string) => void): () => void {
     const offs: Array<() => void> = []
-    for (const dev of this.liveInterfaces()) {
+    const list = this.liveInterfaces()
+    /** One analog source only.
+     *
+     *  The travel channel is a single stream, and two interfaces pushing id 5 at
+     *  each other make the stem fight: it dropped to rest and back while a key was
+     *  held. Presses are the opposite case - every keyboard interface of the board
+     *  reports its own view, and all of them count.
+     */
+    const carriesTravel = (d: HIDDevice) => {
+      const ch = inputChannels(d)
+      if ([...ch.values()].includes('vendor')) return true
+      if ((d.collections?.length ?? 0) > 0) return false
+      return [...FALLBACK_CHANNELS.values()].includes('vendor')
+    }
+    const travelSource = list.find(carriesTravel) ?? null
+    list.forEach((dev, i) => {
       const channels = inputChannels(dev)
+      // each interface keeps its own claim on a key, so the subscriber has to
+      // know which one a report came from
+      const source = `iface${i}:${dev.vendorId.toString(16)}:${dev.productId.toString(16)}`
       const h = (e: Event) => {
         const ev = e as Event & { reportId: number; data: DataView }
         const kind = channels.get(ev.reportId) ?? (channels.size === 0 ? FALLBACK_CHANNELS.get(ev.reportId) : undefined)
         if (!kind) return
-        cb(ev.reportId, new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength), kind)
+        if (kind === 'vendor' && travelSource && dev !== travelSource) return
+        cb(ev.reportId, new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength), kind, source)
       }
       dev.addEventListener('inputreport', h)
       offs.push(() => dev.removeEventListener('inputreport', h))
-    }
+    })
     return () => offs.forEach((off) => off())
   }
 
