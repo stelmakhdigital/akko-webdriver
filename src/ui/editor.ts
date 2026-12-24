@@ -1,5 +1,5 @@
 import { MagnetParam } from '../protocol/client'
-import { KEYMAP, DEFAULT_RAW, RT_MAX_MM, RT_MIN_MM, TRAVEL_MAX_MM, TRAVEL_MIN_MM, type KeyDef } from './model'
+import { KEYMAP, DEFAULT_RAW, RT_MAX_MM, RT_MIN_MM, TRAVEL_MAX_MM, TRAVEL_MIN_MM, type KeyDef , setHint} from './model'
 
 const ALL_DRAWN_SLOTS = KEYMAP.filter((k) => k.x !== null).map((k) => k.slot)
 
@@ -15,6 +15,8 @@ export interface EditorHooks {
   getPicColor?: (slot: number) => number
   /** Write the whole user picture with one slot recoloured. */
   applyPicColor?: (slot: number, rgb: number) => Promise<void>
+  /** Switch the board's live magnetism channel (analog travel reports). */
+  setLiveTravel?: (on: boolean) => Promise<void>
 }
 
 interface Slider {
@@ -25,36 +27,127 @@ interface Slider {
   maxMm: number
 }
 
-/** Per-key editor panel: actuation/release sliders + rapid-trigger pair.
+/* --- keycap diagram geometry (SVG user units) -------------------------
+ * The 0 of the travel ruler is pinned to the keycap skirt, so the cap
+ * bottom edge always sits exactly on the current position cursor. */
+const PX_PER_MM = 18
+const ZERO_Y = 92
+const AXIS_X = 232
+const LABEL_X = 252
+const VIEW_W = 360
+const VIEW_H = 286
+const yOf = (mm: number) => ZERO_Y + mm * PX_PER_MM
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+
+/** Compression spring under the stem: a zigzag between two heights. */
+const springPoints = (yTop: number, yBottom: number, coils = 7) => {
+  const pts: string[] = []
+  for (let i = 0; i <= coils; i++)
+    pts.push(`${i % 2 ? 140 : 60},${(yTop + ((yBottom - yTop) * i) / coils).toFixed(1)}`)
+  return pts.join(' ')
+}
+
+const TICKS = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.4]
+const axisTicks = TICKS.map((mm) => {
+  const y = yOf(mm)
+  const x1 = Number.isInteger(mm) ? 220 : 225
+  const label = Number.isInteger(mm)
+    ? `<text class="axis-num" x="214" y="${y + 4}">${mm.toFixed(0)}</text>`
+    : ''
+  return `<line class="axis-tick" x1="${x1}" y1="${y}" x2="${AXIS_X}" y2="${y}"/>${label}`
+}).join('')
+
+const diagram = `
+      <div class="switch-card">
+        <svg viewBox="0 0 ${VIEW_W} ${VIEW_H}" class="switch-svg" role="button" tabindex="0">
+          <defs>
+            <linearGradient id="capTop" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#4b5b69"/><stop offset="100%" stop-color="#3a4854"/>
+            </linearGradient>
+            <linearGradient id="capFace" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#3b4a57"/><stop offset="72%" stop-color="#2a3641"/><stop offset="100%" stop-color="#222c35"/>
+            </linearGradient>
+            <linearGradient id="stemGrad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#3f4752"/><stop offset="45%" stop-color="#8b95a1"/><stop offset="100%" stop-color="#3f4752"/>
+            </linearGradient>
+            <linearGradient id="fieldGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="rgba(242,184,75,0)"/><stop offset="100%" stop-color="rgba(242,184,75,.14)"/>
+            </linearGradient>
+          </defs>
+
+          <!-- travel ruler: 0 mm is pinned to the keycap skirt -->
+          <line class="axis-line" x1="${AXIS_X}" y1="${ZERO_Y - 8}" x2="${AXIS_X}" y2="${yOf(TRAVEL_MAX_MM) + 8}"/>
+          ${axisTicks}
+          <text class="axis-cap" x="${AXIS_X}" y="${ZERO_Y - 16}">ход, мм</text>
+          <text class="axis-cap" x="${AXIS_X}" y="${yOf(TRAVEL_MAX_MM) + 26}">${TRAVEL_MAX_MM.toFixed(2)} мм</text>
+
+          <!-- configured thresholds — device data, hidden until a key reads back -->
+          <g class="thr-set" hidden>
+            <rect class="rt-band" x="224" y="${ZERO_Y}" width="24" height="0"/>
+            <line class="thr thr-act" x1="224" y1="${ZERO_Y}" x2="250" y2="${ZERO_Y}"/>
+            <line class="thr thr-rel" x1="228" y1="${ZERO_Y}" x2="250" y2="${ZERO_Y}"/>
+            <text class="thr-label lab-act" x="${LABEL_X}" y="${ZERO_Y}">Акт.</text>
+            <text class="thr-label lab-rel" x="${LABEL_X}" y="${ZERO_Y}">Отп.</text>
+            <text class="thr-label lab-rt" x="${LABEL_X}" y="${ZERO_Y}">RT</text>
+          </g>
+
+          <!-- switch housing cutaway: interior, sensor field, spring, stem -->
+          <rect class="hsg-inner" x="52" y="118" width="96" height="138"/>
+          <rect class="sensor-field" x="52" y="210" width="96" height="46"/>
+          <polyline class="spring" points=""/>
+          <g class="stem-asm">
+            <rect class="stem" x="93" y="92" width="14" height="16"/>
+            <rect class="cross" x="94" y="106" width="12" height="32" rx="2"/>
+            <rect class="cross" x="80" y="114" width="40" height="16" rx="2"/>
+            <rect class="magnet" x="76" y="138" width="48" height="18" rx="3"/>
+            <text class="part-label" x="100" y="151">магнит</text>
+          </g>
+          <rect class="hsg-wall" x="40" y="118" width="12" height="150" rx="2"/>
+          <rect class="hsg-wall" x="148" y="118" width="12" height="150" rx="2"/>
+          <rect class="hsg-base" x="40" y="256" width="120" height="12" rx="2"/>
+          <line class="hsg-seam" x1="40" y1="190" x2="52" y2="190"/>
+          <line class="hsg-seam" x1="148" y1="190" x2="160" y2="190"/>
+          <line class="sensor" x1="94" y1="258" x2="94" y2="254" stroke-width="2"/>
+          <line class="sensor" x1="106" y1="258" x2="106" y2="254" stroke-width="2"/>
+          <rect class="sensor" x="88" y="258" width="24" height="9" rx="1.5"/>
+          <text class="part-label" x="100" y="282">датчик Холла</text>
+
+          <!-- case plate the keycap protrudes through -->
+          <rect class="plate" x="2" y="104" width="50" height="16"/>
+          <rect class="plate" x="148" y="104" width="50" height="16"/>
+          <line class="plate-line" x1="2" y1="106" x2="52" y2="106"/>
+          <line class="plate-line" x1="148" y1="106" x2="198" y2="106"/>
+
+          <!-- live position -->
+          <line class="live-guide" x1="180" y1="${ZERO_Y}" x2="204" y2="${ZERO_Y}"/>
+          <circle class="live-dot" cx="${AXIS_X}" cy="${ZERO_Y}" r="4.5"/>
+
+          <!-- moving: keycap, drawn over the housing like on a real board -->
+          <g class="cap-asm">
+            <path class="cap-top" d="M37 41 L163 41 L152 21 Q151 19 148 19 L52 19 Q49 19 48 21 Z"/>
+            <path class="cap-face" d="M39 40 L161 40 Q169 40 170 48 L175 84 Q176 92 168 92 L32 92 Q24 92 25 84 L30 48 Q31 40 39 40 Z"/>
+            <path class="cap-skirt" d="M26 82 L174 82 L175 84 Q176 92 168 92 L32 92 Q24 92 25 84 Z"/>
+            <text class="cap-legend" x="100" y="78"></text>
+            <rect class="cap-hit" x="24" y="17" width="152" height="76" rx="10"/>
+          </g>
+        </svg>
+        <p class="switch-live"><span class="pos" data-pos>0.00 мм</span><i class="state" data-state>Отпущена</i></p>
+        <label class="live-src" title="Разрез опускается вместе с клавишей и срабатывает ровно на настроенной точке">
+          <input type="checkbox" data-live disabled>
+          <span>Живой ход</span>
+        </label>
+        <div class="switch-legend"><span><i class="sw-act"></i>Срабатывание</span><span><i class="sw-rel"></i>Отпускание</span><span><i class="sw-rt"></i>RT-зона</span></div>
+      </div>
+`
+
+/** Per-key editor panel: actuation/release sliders + rapid-trigger pair,
+ *  plus a live keycap cutaway that shows where the thresholds sit.
  *  Values are displayed in mm; raw = mm * stepMult (200 for fw >= 1280). */
 export function createEditor(host: HTMLElement, h: EditorHooks) {
   host.innerHTML = `
     <h2>Ход клавиш</h2>
     <div class="ed-grid">
-      <div class="switch-card" aria-hidden="true">
-        <svg viewBox="0 0 190 270" class="switch-svg">
-          <defs>
-            <linearGradient id="stemGrad" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#454c56"/><stop offset="45%" stop-color="#9aa3ae"/><stop offset="100%" stop-color="#454c56"/></linearGradient>
-            <linearGradient id="houseGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#262b32"/><stop offset="100%" stop-color="#1a1e24"/></linearGradient>
-          </defs>
-          <rect x="58" y="196" width="54" height="52" rx="5" fill="url(#houseGrad)" stroke="#333a44"/>
-          <path d="M70 196 v-14 a12 12 0 0 1 24 0 v14" fill="none" stroke="#6b7480" stroke-width="3"/>
-          <path d="M64 236 q8 -8 16 0 q8 8 16 0 q8 -8 16 0" fill="none" stroke="#6b7480" stroke-width="3"/>
-          <rect x="76" y="30" width="18" height="150" rx="4" fill="url(#stemGrad)" stroke="#2c3138"/>
-          <rect x="66" y="20" width="38" height="16" rx="3" fill="#3a414b" stroke="#2c3138"/>
-          <rect class="rt-band" x="58" y="40" width="54" height="10" fill="rgba(245,193,92,.18)"/>
-          <line class="thr thr-act" x1="44" y1="40" x2="126" y2="40"/>
-          <line class="thr thr-rel" x1="44" y1="40" x2="126" y2="40"/>
-          <line class="thr thr-rt" x1="58" y1="40" x2="112" y2="40"/>
-          <line class="thr thr-rt" x1="58" y1="40" x2="112" y2="40"/>
-          <text class="switch-scale" x="14" y="44">0.10</text>
-          <text class="switch-scale" x="14" y="224">3.40</text>
-          <text class="thr-label lab-act" x="124" y="44">Press</text>
-          <text class="thr-label lab-rel" x="124" y="44">Up</text>
-          <text class="thr-label lab-rt" x="124" y="44">RT</text>
-        </svg>
-        <div class="switch-legend"><span><i class="sw-act"></i>Press</span><span><i class="sw-rel"></i>Up</span><span><i class="sw-rt"></i>RT</span></div>
-      </div>
+      ${diagram}
       <div class="ed-controls">
         <p class="affect">Изменение затронет: <b data-affect>—</b></p>
         <div class="sliders-grid">
@@ -66,30 +159,48 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
             <div class="slider" data-s data-which="rtd"><span>RT вверх</span><output></output><div class="range-ends"><span data-min></span><span data-max></span></div></div>
           </div>
         </div>
-        <div class="btns">
-          <button data-apply>Применить</button>
-          <button data-reset>Сброс</button>
-          <button data-all>На все клавиши</button>
-        </div>
-        <div class="colorrow" data-colorrow hidden>
-          <span>Цвет подсветки</span>
-          <input type="color" data-pic aria-label="Цвет подсветки клавиши">
-          <button data-picapply>Записать</button>
+        <div class="ed-foot">
+          <div class="btns">
+            <button class="primary" data-apply>Применить</button>
+            <button data-reset>Сброс</button>
+            <button data-all>На все клавиши</button>
+          </div>
+          <div class="colorrow" data-colorrow hidden>
+            <span>Цвет подсветки</span>
+            <input type="color" data-pic aria-label="Цвет подсветки клавиши">
+            <button data-picapply>Записать</button>
+          </div>
         </div>
         <div class="hint" data-msg aria-live="polite"></div>
       </div>
     </div>
   `
-  const q = (s: string) => host.querySelector<HTMLElement>(s)!
-  const affect = q('[data-affect]')
-  const msg = q('[data-msg]')
-  const rtBox = q('[data-rt]')
-  const colorRow = q('[data-colorrow]')
+  const q = <T extends Element = HTMLElement>(s: string) => host.querySelector<T>(s)!
+  const affect = q<HTMLElement>('[data-affect]')
+  const msg = q<HTMLElement>('[data-msg]')
+  const rtBox = q<HTMLElement>('[data-rt]')
+  const colorRow = q<HTMLElement>('[data-colorrow]')
   const picInput = q('[data-pic]') as HTMLInputElement
-  const picApply = q('[data-picapply]')
+  const liveIn = q<HTMLInputElement>('[data-live]')
+  const picApply = q<HTMLButtonElement>('[data-picapply]')
+  const svg = host.querySelector<SVGSVGElement>('.switch-svg')!
+  const thrSet = q<SVGGElement>('.thr-set')!
+  const setHidden = (on: boolean) => thrSet.toggleAttribute('hidden', on)
+  const applyBtn = q<HTMLButtonElement>('[data-apply]')
+  const resetBtn = q<HTMLButtonElement>('[data-reset]')
+  const allBtn = q<HTMLButtonElement>('[data-all]')
+  const capAsm = host.querySelector<SVGGElement>('.cap-asm')!
+  const stemAsm = host.querySelector<SVGGElement>('.stem-asm')!
+  const capLegend = host.querySelector<SVGTextElement>('.cap-legend')!
+  const guide = host.querySelector<SVGLineElement>('.live-guide')!
+  const spring = host.querySelector<SVGPolylineElement>('.spring')!
+  const dot = host.querySelector<SVGCircleElement>('.live-dot')!
+  const posOut = q<HTMLElement>('[data-pos]')
+  const stateOut = q<HTMLElement>('[data-state]')
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 
   function makeSlider(which: string, param: MagnetParam, minMm: number, maxMm: number): Slider {
-    const box = q(`[data-which="${which}"]`)
+    const box = q<HTMLElement>(`[data-which="${which}"]`)
     const out = box.querySelector('output')!
     const input = document.createElement('input')
     input.type = 'range'
@@ -109,6 +220,7 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
       syncFill()
       out.textContent = `${Number(input.value).toFixed(2)} мм · raw ${Math.round(Number(input.value) * stepMult)}`
       updateDiagram()
+      setTravel(pos)
     })
     syncFill()
     return { input, out, param, minMm, maxMm }
@@ -124,49 +236,223 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
   let current: KeyDef | null = null
   let stepMult = 200
 
-  /** Switch diagram: mm -> stem y (0.10 at top, 3.40 at bottom). */
+  /** Factory value of a slider in mm — the neutral position when nothing read back. */
+  const factoryMm = (s: Slider) =>
+    (s.param === MagnetParam.RtTrigger || s.param === MagnetParam.RtRelease
+      ? DEFAULT_RAW.rt
+      : DEFAULT_RAW.travel) / stepMult
+
+  const setSliderValue = (s: Slider, mm: number) => {
+    const v = Math.min(s.maxMm, Math.max(s.minMm, mm))
+    s.input.value = String(v)
+    s.input.style.setProperty('--fill', `${((v - s.minMm) / (s.maxMm - s.minMm)) * 100}%`)
+  }
+
+  /** No device data: the cutaway keeps the physical travel scale, but the
+   *  thresholds are device state — showing defaults for them would be a lie. */
+  function setOffline() {
+    setHidden(true)
+    for (const s of sliders) {
+      setSliderValue(s, factoryMm(s))
+      s.input.disabled = true
+      s.out.textContent = '—'
+    }
+    for (const b of [applyBtn, resetBtn, allBtn, picApply]) b.disabled = true
+    colorRow.hidden = true
+    // no link, no live channel: the switch must not promise a travel feed
+    if (streaming) setStreaming(false)
+    liveIn.checked = false
+    liveIn.disabled = true
+    setHint(msg, 'Подключите клавиатуру', 'warn')
+  }
+
+  function setOnline() {
+    setHidden(false)
+    for (const s of sliders) s.input.disabled = false
+    for (const b of [applyBtn, resetBtn, allBtn]) b.disabled = false
+    picApply.disabled = false
+    liveIn.disabled = !h.setLiveTravel
+  }
+
+
+  /** Configured thresholds of the selected key, mm. */
+  const thresholds = () => ({
+    act: Number(sliders[0]!.input.value),
+    rel: Number(sliders[1]!.input.value),
+    rtDown: Number(sliders[2]!.input.value),
+    rtUp: Number(sliders[3]!.input.value),
+  })
+
+  /* --- simulated key travel ------------------------------------------
+   * pos is how far the cap is pressed, in mm of physical travel. */
+  let pos = 0
+  let active = false
+  let raf = 0
+  let holdTimer = 0
+  let introPlayed = false
+
+  function setTravel(mm: number) {
+    pos = clamp(mm, 0, TRAVEL_MAX_MM)
+    const shift = `translateY(${(pos * PX_PER_MM).toFixed(2)}px)`
+    capAsm.style.transform = shift
+    stemAsm.style.transform = shift
+    // the spring sits between the stem bottom and the housing base
+    spring.setAttribute('points', springPoints(156 + pos * PX_PER_MM, 256))
+    const y = yOf(pos)
+    guide.setAttribute('y1', String(y))
+    guide.setAttribute('y2', String(y))
+    dot.setAttribute('cy', String(y))
+    const { act, rel, rtUp } = thresholds()
+    if (!active && pos >= act) active = true
+    else if (active) {
+      // Below the configured release point, or rtUp above actuation (RT mode).
+      const off = rel < act ? rel : act - rtUp
+      if (pos <= off) active = false
+    }
+    svg.classList.toggle('active', active)
+    posOut.textContent = `${pos.toFixed(2)} мм`
+    stateOut.textContent = active ? 'Сработала' : 'Отпущена'
+    stateOut.classList.toggle('on', active)
+  }
+
+  /* --- live travel from the device's analog channel ---------------------- */
+  let streaming = false
+  let lastSampleAt = 0
+  let quietTimer = 0
+
+  /** The hardware owns the stem while streaming: no tween may fight the board.
+   *  A quiet channel (released key, dropped report, unplugged bridge) parks the
+   *  cutaway back at rest instead of leaving the key stuck half down. */
+  function setStreaming(on: boolean) {
+    streaming = on
+    window.clearInterval(quietTimer)
+    if (!on) {
+      tweenTo(0, 220)
+      return
+    }
+    lastSampleAt = performance.now()
+    quietTimer = window.setInterval(() => {
+      if (performance.now() - lastSampleAt > 400) setTravel(0)
+    }, 120)
+  }
+
+  function liveTravel(mm: number) {
+    if (!streaming) return
+    lastSampleAt = performance.now()
+    cancelAnimationFrame(raf)
+    setTravel(mm)
+  }
+
+  function tweenTo(target: number, dur: number) {
+    cancelAnimationFrame(raf)
+    if (dur <= 0 || reduceMotion.matches) {
+      setTravel(target)
+      return
+    }
+    const from = pos
+    const t0 = performance.now()
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / dur)
+      setTravel(from + (target - from) * (1 - Math.pow(1 - k, 3)))
+      if (k < 1) raf = requestAnimationFrame(step)
+    }
+    raf = requestAnimationFrame(step)
+  }
+
+  function demoPress(downFor = 240) {
+    if (streaming) return // the device is talking; no scripted press on top of it
+    window.clearTimeout(holdTimer)
+    tweenTo(TRAVEL_MAX_MM, 150)
+    holdTimer = window.setTimeout(() => tweenTo(0, 320), reduceMotion.matches ? 0 : downFor)
+  }
+
+  /* --- press it with a pointer, a key, or the real hardware ----------- */
+  let drag: { id: number; y0: number; mm0: number; anchor: boolean } | null = null
+  svg.addEventListener('pointerdown', (e) => {
+    const pe = e as PointerEvent
+    if (!(pe.target instanceof Element) || !pe.target.classList.contains('cap-hit')) return
+    pe.preventDefault()
+    cancelAnimationFrame(raf)
+    window.clearTimeout(holdTimer)
+    svg.setPointerCapture(pe.pointerId)
+    drag = { id: pe.pointerId, y0: pe.clientY, mm0: pos, anchor: true }
+    svg.classList.add('dragging')
+    tweenTo(TRAVEL_MAX_MM, 140)
+  })
+  svg.addEventListener('pointermove', (e) => {
+    if (!drag) return
+    const pe = e as PointerEvent
+    cancelAnimationFrame(raf)
+    // the pointerdown press is still animating: re-anchor the drag to wherever
+    // the cap actually is, so it follows the finger instead of snapping back
+    if (drag.anchor) {
+      drag.anchor = false
+      drag.y0 = pe.clientY
+      drag.mm0 = pos
+    }
+    const scale = svg.getBoundingClientRect().width / VIEW_W
+    setTravel(drag.mm0 + (pe.clientY - drag.y0) / (PX_PER_MM * scale))
+  })
+  const endDrag = (e: PointerEvent) => {
+    if (!drag || e.pointerId !== drag.id) return
+    drag = null
+    svg.classList.remove('dragging')
+    tweenTo(0, 260)
+  }
+  svg.addEventListener('pointerup', (e) => endDrag(e as PointerEvent))
+  svg.addEventListener('pointercancel', (e) => endDrag(e as PointerEvent))
+  svg.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return
+    e.preventDefault()
+    if (e.repeat) return
+    cancelAnimationFrame(raf)
+    window.clearTimeout(holdTimer)
+    tweenTo(TRAVEL_MAX_MM, 140)
+  })
+  svg.addEventListener('keyup', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') tweenTo(0, 260)
+  })
+
+  /** Threshold lines, RT band and their annotation column. */
   function updateDiagram() {
-    const y = (mm: number) => 40 + ((mm - TRAVEL_MIN_MM) / (TRAVEL_MAX_MM - TRAVEL_MIN_MM)) * 180
-    const line = (sel: string, mm: number) => {
+    const { act, rel, rtDown, rtUp } = thresholds()
+    const setLine = (sel: string, mm: number) => {
       const el = host.querySelector<SVGLineElement>(sel)
-      if (el) {
-        el.setAttribute('y1', String(y(mm)))
-        el.setAttribute('y2', String(y(mm)))
-      }
+      if (!el) return
+      const y = String(yOf(mm))
+      el.setAttribute('y1', y)
+      el.setAttribute('y2', y)
     }
-    const lab = (sel: string, mm: number, text: string) => {
-      const el = host.querySelector<SVGTextElement>(sel)
-      if (el) {
-        el.setAttribute('y', String(y(mm) + 4))
-        el.textContent = text
-      }
-    }
-    const act = Number(sliders[0]!.input.value)
-    const rel = Number(sliders[1]!.input.value)
-    const rtu = Number(sliders[2]!.input.value)
-    const rtd = Number(sliders[3]!.input.value)
-    line('.thr-act', act)
-    line('.thr-rel', rel)
-    const rtLines = host.querySelectorAll<SVGLineElement>('.thr-rt')
-    rtLines[0]?.setAttribute('y1', String(y(rtu)))
-    rtLines[0]?.setAttribute('y2', String(y(rtu)))
-    rtLines[1]?.setAttribute('y1', String(y(rtd)))
-    rtLines[1]?.setAttribute('y2', String(y(rtd)))
+    setLine('.thr-act', act)
+    setLine('.thr-rel', rel)
     const band = host.querySelector<SVGRectElement>('.rt-band')
     if (band) {
-      band.setAttribute('y', String(Math.min(y(rtu), y(rtd))))
-      band.setAttribute('height', String(Math.max(4, Math.abs(y(rtu) - y(rtd)))))
+      const top = clamp(act - rtUp, 0, TRAVEL_MAX_MM)
+      const bottom = clamp(act + rtDown, 0, TRAVEL_MAX_MM)
+      band.setAttribute('y', String(yOf(top)))
+      band.setAttribute('height', String(Math.max(5, yOf(bottom) - yOf(top))))
     }
-    lab('.lab-act', act, `${act.toFixed(2)}`)
-    // when Press == Up the lines coincide: show one label
-    const relEl = host.querySelector<SVGTextElement>('.lab-rel')
-    if (relEl) relEl.style.display = Math.abs(act - rel) < 0.001 ? 'none' : ''
-    lab('.lab-rel', rel, `${rel.toFixed(2)}`)
-    // RT label sits below its line when it would collide with the Press line
-    const rtEl = host.querySelector<SVGTextElement>('.lab-rt')
-    if (rtEl) {
-      rtEl.setAttribute('y', String(y(rtu) + (Math.abs(y(rtu) - y(act)) < 14 ? 16 : 4)))
-      rtEl.textContent = `RT ${rtu.toFixed(2)}`
+    // Labels share one column and must never overlap, even when the
+    // thresholds are equal (they usually are at factory defaults).
+    const rows = [
+      { sel: '.lab-act', mm: act, text: `Акт. ${act.toFixed(2)} мм` },
+      { sel: '.lab-rel', mm: rel, text: `Отп. ${rel.toFixed(2)} мм` },
+      { sel: '.lab-rt', mm: clamp(act + rtDown, 0, TRAVEL_MAX_MM), text: `RT ↓${rtDown.toFixed(2)} ↑${rtUp.toFixed(2)}` },
+    ]
+    const top = ZERO_Y + 4
+    const bottom = yOf(TRAVEL_MAX_MM) + 26
+    const placed = rows
+      .map((r) => ({ ...r, y: clamp(yOf(r.mm) + 4, top, bottom) }))
+      .sort((a, b) => a.y - b.y)
+    for (let i = 1; i < placed.length; i++)
+      placed[i]!.y = Math.max(placed[i]!.y, placed[i - 1]!.y + 17)
+    const overflow = placed.at(-1)!.y - bottom
+    if (overflow > 0) for (const r of placed) r.y -= overflow
+    for (const r of placed) {
+      const el = host.querySelector<SVGTextElement>(r.sel)
+      if (!el) continue
+      el.setAttribute('y', String(r.y))
+      el.textContent = r.text
     }
   }
 
@@ -174,17 +460,32 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
     current = key
     stepMult = stepMultiplier
     affect.textContent = `${key.label} · слот ${key.slot}`
+    const label = key.label
+    capLegend.textContent = label
+    capLegend.setAttribute('font-size', String(label.length <= 3 ? 24 : label.length <= 6 ? 17 : 13))
+    svg.setAttribute('aria-label', `Сымитировать нажатие клавиши ${label}`)
     rtBox.style.display = h.rtSupported() ? '' : 'none'
-    for (const s of sliders) {
-      const raw = h.getRaw(key.slot, s.param)
-      const mm = raw / stepMult
-      const v = Math.min(s.maxMm, Math.max(s.minMm, mm))
-      s.input.value = String(v)
-      s.input.style.setProperty('--fill', `${((v - s.minMm) / (s.maxMm - s.minMm)) * 100}%`)
-      s.out.textContent = `${v.toFixed(2)} мм · raw ${raw}`
-    }
+    const online = !h.ready || h.ready()
+    if (online) setOnline()
+    else setOffline()
+    // offline: setOffline() already parked the sliders on factory values
+    if (online)
+      for (const s of sliders) {
+        const raw = h.getRaw(key.slot, s.param)
+        setSliderValue(s, raw / stepMult)
+        s.out.textContent = `${Number(s.input.value).toFixed(2)} мм · raw ${raw}`
+      }
     updateDiagram()
-    msg.textContent = ''
+    window.clearTimeout(holdTimer)
+    // While the board streams travel it owns the stem: moving the selection to
+    // the key under the finger must not park it at rest for a frame or two.
+    if (streaming) lastSampleAt = performance.now()
+    else setTravel(0)
+    if (online) setHint(msg, '', 'info')
+    if (!introPlayed) {
+      introPlayed = true
+      window.setTimeout(() => demoPress(260), 450)
+    }
     if (h.getPicColor && h.applyPicColor && key.usage !== null) {
       colorRow.hidden = false
       picInput.value = '#' + (h.getPicColor(key.slot) ?? 0).toString(16).padStart(6, '0')
@@ -194,7 +495,7 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
   async function commit(all: boolean) {
     if (!current) return
     if (h.ready && !h.ready()) {
-      msg.textContent = 'Подключите клавиатуру'
+      setHint(msg, 'Подключите клавиатуру', 'warn')
       return
     }
     const changes: Array<{ slot: number; param: MagnetParam; raw: number }> = []
@@ -209,12 +510,12 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
           raw: Math.round(Number(s.input.value) * stepMult),
         })
       }
-    msg.textContent = 'Запись…'
+    setHint(msg, 'Запись…', 'busy')
     try {
       await h.apply(changes)
-      msg.textContent = all ? 'Записано на все клавиши ✓' : 'Записано ✓'
+      setHint(msg, all ? 'Записано на все клавиши ✓' : 'Записано ✓', 'ok')
     } catch (e) {
-      msg.textContent = `Ошибка: ${e instanceof Error ? e.message : e}`
+      setHint(msg, `Ошибка: ${e instanceof Error ? e.message : e}`, 'err')
     }
   }
 
@@ -230,7 +531,7 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
   async function resetKey() {
     if (!current) return
     if (h.ready && !h.ready()) {
-      msg.textContent = 'Подключите клавиатуру'
+      setHint(msg, 'Подключите клавиатуру', 'warn')
       return
     }
     for (const s of typed) {
@@ -240,28 +541,65 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
       s.out.textContent = `${mm.toFixed(2)} мм · raw ${s.kind === 'travel' ? DEFAULT_RAW.travel : DEFAULT_RAW.rt}`
     }
     updateDiagram()
-    msg.textContent = 'Сброс…'
+    setTravel(pos)
+    setHint(msg, 'Сброс…', 'busy')
     await commit(false)
   }
 
-  q('[data-apply]').addEventListener('click', () => void commit(false))
-  q('[data-reset]').addEventListener('click', () => void resetKey())
-  q('[data-all]').addEventListener('click', () => void commit(true))
+  svg.setAttribute('aria-label', 'Симуляция нажатия клавиши')
+  setTravel(0)
+  setOffline()
+
+  applyBtn.addEventListener('click', () => void commit(false))
+  resetBtn.addEventListener('click', () => void resetKey())
+  allBtn.addEventListener('click', () => void commit(true))
+
+  liveIn.addEventListener('change', async () => {
+    const wanted = liveIn.checked
+    liveIn.disabled = true // one switch flight at a time: the board needs a settle
+    try {
+      await h.setLiveTravel?.(wanted)
+      setStreaming(wanted)
+      setHint(msg, wanted ? 'Клавиатура присылает аналоговый ход' : 'Живой ход выключен', 'info')
+    } catch (e) {
+      liveIn.checked = !wanted
+      setStreaming(!wanted)
+      setHint(msg, `Живой ход не включился: ${e instanceof Error ? e.message : e}`, 'err')
+    } finally {
+      liveIn.disabled = !h.setLiveTravel || !h.ready?.()
+    }
+  })
 
   picApply.addEventListener('click', async () => {
     if (!current || !h.applyPicColor) return
     if (h.ready && !h.ready()) {
-      msg.textContent = 'Подключите клавиатуру'
+      setHint(msg, 'Подключите клавиатуру', 'warn')
       return
     }
-    msg.textContent = 'Запись цвета…'
+    setHint(msg, 'Запись цвета…', 'busy')
     try {
       await h.applyPicColor(current.slot, parseInt(picInput.value.slice(1), 16))
-      msg.textContent = 'Цвет записан ✓'
+      setHint(msg, 'Цвет записан ✓', 'ok')
     } catch (e) {
-      msg.textContent = `Ошибка: ${e instanceof Error ? e.message : e}`
+      setHint(msg, `Ошибка: ${e instanceof Error ? e.message : e}`, 'err')
     }
   })
 
-  return { show }
+  return {
+    show,
+    /** Mirror a physical press of the selected key (HID press report). */
+    press(slot: number, down: boolean) {
+      if (!current || slot !== current.slot) return
+      if (streaming) return // the analog channel already shows the real depth
+      if (down) tweenTo(Math.min(TRAVEL_MAX_MM, thresholds().act + 0.4), 120)
+      else tweenTo(0, 260)
+    },
+    /** Analog travel (mm) of the key the board is moving. */
+    liveTravel,
+    /** Reflect a live-travel switch that main.ts owns (connect/reconnect). */
+    setLiveTravelUi(on: boolean) {
+      liveIn.checked = on
+      setStreaming(on)
+    },
+  }
 }

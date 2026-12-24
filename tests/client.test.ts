@@ -28,6 +28,15 @@ describe('AkkoClient over recorded device', () => {
     expect(mock.sent.length).toBe(1) // one request
   })
 
+  it('disarms the travel stream on the way out, without a settle wait', async () => {
+    const mock = new MockTransport({})
+    const t0 = Date.now()
+    await new AkkoClient(mock).releaseKeyMagnetismReport()
+    // 'on' and 'off' differ only in d[1]; d[7] is 0xFF - 0x1b
+    expect(hex(mock.sent[0]!.subarray(0, 8))).toBe('1b000000000000e4')
+    expect(Date.now() - t0).toBeLessThan(100)
+  })
+
   it('throws when the device never answers', async () => {
     const mock = new MockTransport({})
     await expect(new AkkoClient(mock).getInfo()).rejects.toThrow(/did not answer/)

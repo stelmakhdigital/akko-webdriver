@@ -9,6 +9,7 @@ interface HIDDeviceCollection {
   readonly usage: number
   readonly reportIds: readonly number[]
   readonly reportInfos?: readonly HIDReportInfo[]
+  readonly inputReports?: readonly HIDReportInfo[]
 }
 interface HIDDevice extends EventTarget {
   readonly vendorId: number
@@ -36,9 +37,15 @@ interface HIDDeviceRequestOptions {
 interface HID extends EventTarget {
   requestDevice(options: HIDDeviceRequestOptions): Promise<HIDDevice[]>
   getDevices(): Promise<HIDDevice[]>
+  onconnect: ((e: HIDDeviceEvent) => void) | null
+  ondisconnect: ((e: HIDDeviceEvent) => void) | null
 }
 interface Navigator {
   readonly hid?: HID
+}
+
+interface HIDDeviceEvent extends Event {
+  readonly device: HIDDevice
 }
 
 interface HIDInputReportEvent extends Event {

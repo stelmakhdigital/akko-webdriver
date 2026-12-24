@@ -1,5 +1,5 @@
 import type { Macro, MacroEvent, MouseButton } from '../protocol/macro'
-import { KEYMAP } from './model'
+import { KEYMAP , setHint} from './model'
 
 export interface MacroHooks {
   ready: () => boolean
@@ -68,39 +68,38 @@ const fromEvents = (events: MacroEvent[]): Step[] => {
 export function createMacroPanel(host: HTMLElement, h: MacroHooks) {
   host.innerHTML = `
     <h2>Макросы</h2>
-    <div class="cols macro-cols">
-      <div class="col">
-        <div class="row2">
-          <label class="fld"><span>Слот</span><select data-slot></select></label>
-          <label class="fld"><span>Повторов</span><input type="number" min="0" max="65535" value="0" data-repeat></label>
-        </div>
-        <div class="steps" data-steps></div>
-        <div class="btns">
-          <button data-save>Сохранить</button>
-          <button data-clear>Очистить слот</button>
-        </div>
-        <div class="hint" data-msg></div>
+    <div class="toolrow">
+      <div class="row2">
+        <label class="fld"><span>Слот</span><select data-slot></select></label>
+        <label class="fld"><span>Повторов</span><input type="number" min="0" max="65535" value="0" data-repeat></label>
       </div>
-      <div class="col addform">
-        <div class="addform-title">Новый шаг</div>
-        <label class="fld"><span>Тип</span><select data-kind>
-          <option value="keyboard">Клавиша</option>
-          <option value="mouse_button">Кнопка мыши</option>
-          <option value="mouse_move">Движение мыши</option>
-        </select></label>
-        <label class="fld" data-keyrow><span>Клавиша</span><select data-key></select></label>
-        <label class="fld" data-btnrow hidden><span>Кнопка</span><select data-btn></select></label>
-        <label class="fld" data-actrow><span>Действие</span><select data-act>
-          <option value="down">Нажатие</option><option value="up">Отпускание</option>
-        </select></label>
-        <div class="row2" data-moverow hidden>
-          <label class="fld"><span>DX</span><input type="number" value="0" data-dx></label>
-          <label class="fld"><span>DY</span><input type="number" value="0" data-dy></label>
-        </div>
-        <label class="fld"><span>Задержка, мс</span><input type="number" min="0" value="30" data-delay></label>
-        <div class="btns"><button data-add>Добавить шаг</button></div>
+      <div class="btns">
+        <button class="primary" data-save>Сохранить</button>
+        <button data-clear>Очистить слот</button>
       </div>
     </div>
+    <div class="stepform">
+      <label class="fld"><span>Тип</span><select data-kind>
+        <option value="keyboard">Клавиша</option>
+        <option value="mouse_button">Кнопка мыши</option>
+        <option value="mouse_move">Движение мыши</option>
+      </select></label>
+      <label class="fld" data-keyrow><span>Клавиша</span><select data-key></select></label>
+      <label class="fld" data-btnrow hidden><span>Кнопка</span><select data-btn></select></label>
+      <label class="fld" data-actrow><span>Действие</span><select data-act>
+        <option value="down">Нажатие</option><option value="up">Отпускание</option>
+      </select></label>
+      <div class="fld" data-moverow hidden><span>Смещение DX / DY</span>
+        <div class="moverow-inputs">
+          <input type="number" value="0" data-dx aria-label="Смещение по X">
+          <input type="number" value="0" data-dy aria-label="Смещение по Y">
+        </div>
+      </div>
+      <label class="fld"><span>Задержка, мс</span><input type="number" min="0" value="30" data-delay></label>
+      <button data-add>Добавить шаг</button>
+    </div>
+    <div class="steps" data-steps></div>
+    <div class="hint" data-msg aria-live="polite"></div>
   `
   const q = <T extends HTMLElement = HTMLElement>(s: string) => host.querySelector<T>(s)
   const slotSel = q<HTMLSelectElement>('[data-slot]')!
@@ -139,9 +138,9 @@ export function createMacroPanel(host: HTMLElement, h: MacroHooks) {
   const render = () => {
     stepsBox.replaceChildren()
     if (steps.length === 0) {
-      const p = document.createElement('p')
-      p.className = 'hint'
-      p.textContent = 'Нет шагов'
+      const p = document.createElement('div')
+      p.className = 'empty'
+      p.textContent = 'Шагов нет. Соберите последовательность выше и сохраните слот.'
       stepsBox.append(p)
       return
     }
@@ -150,14 +149,34 @@ export function createMacroPanel(host: HTMLElement, h: MacroHooks) {
       row.className = 'step'
       const span = document.createElement('span')
       span.textContent = `${idx + 1}. ${stepLabel(s)}`
+
+      const move = (dir: -1 | 1, title: string) => {
+        const b = document.createElement('button')
+        b.className = 'icon'
+        b.textContent = dir < 0 ? '↑' : '↓'
+        b.title = title
+        b.setAttribute('aria-label', `${title}: ${stepLabel(s)}`)
+        b.disabled = idx + dir < 0 || idx + dir >= steps.length
+        b.addEventListener('click', () => {
+          const to = idx + dir
+          if (to < 0 || to >= steps.length) return
+          ;[steps[idx], steps[to]] = [steps[to]!, steps[idx]!]
+          render()
+        })
+        return b
+      }
+
       const del = document.createElement('button')
-      del.textContent = '✕'
-      del.setAttribute('aria-label', `Убрать шаг ${idx + 1}`)
+      del.textContent = 'Убрать'
+      del.setAttribute('aria-label', `Убрать шаг ${idx + 1}: ${stepLabel(s)}`)
       del.addEventListener('click', () => {
         steps.splice(idx, 1)
         render()
       })
-      row.append(span, del)
+      const acts = document.createElement('div')
+      acts.className = 'step-acts'
+      acts.append(move(-1, 'Выше'), move(1, 'Ниже'), del)
+      row.append(span, acts)
       stepsBox.append(row)
     })
   }
@@ -174,23 +193,23 @@ export function createMacroPanel(host: HTMLElement, h: MacroHooks) {
 
   const load = async (preserveMsg = false) => {
     if (!h.ready()) return
-    if (!preserveMsg) msg.textContent = 'Чтение…'
+    if (!preserveMsg) setHint(msg, 'Чтение…', 'busy')
     try {
       const m = await h.load(Number(slotSel.value))
       steps = fromEvents(m.events)
       repeat.value = String(m.repeatCount)
       render()
       // After save/clear the caller already showed a success message.
-      if (!preserveMsg) msg.textContent = ''
+      if (!preserveMsg) setHint(msg, '', 'info')
     } catch (e) {
-      msg.textContent = `Ошибка: ${e instanceof Error ? e.message : e}`
+      setHint(msg, `Ошибка: ${e instanceof Error ? e.message : e}`, 'err')
     }
   }
   slotSel.addEventListener('change', () => void load())
 
   q('[data-add]')!.addEventListener('click', () => {
     if (!h.ready()) {
-      msg.textContent = 'Подключите клавиатуру'
+      setHint(msg, 'Подключите клавиатуру', 'warn')
       return
     }
     const delay = Math.max(0, Number(delayIn.value) || 0)
@@ -205,16 +224,16 @@ export function createMacroPanel(host: HTMLElement, h: MacroHooks) {
 
   const guard = async (fn: () => Promise<void>, ok: string) => {
     if (!h.ready()) {
-      msg.textContent = 'Подключите клавиатуру'
+      setHint(msg, 'Подключите клавиатуру', 'warn')
       return
     }
-    msg.textContent = 'Запись…'
+    setHint(msg, 'Запись…', 'busy')
     try {
       await fn()
-      msg.textContent = ok
+      setHint(msg, ok, 'ok')
       await load(true)
     } catch (e) {
-      msg.textContent = `Ошибка: ${e instanceof Error ? e.message : e}`
+      setHint(msg, `Ошибка: ${e instanceof Error ? e.message : e}`, 'err')
     }
   }
   q('[data-save]')!.addEventListener('click', () =>

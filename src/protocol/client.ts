@@ -7,6 +7,15 @@ import type { FeatureTransport } from './transport'
 
 const REPORT_LEN = 64
 
+/** SET_MAGNETISM_REPOR: arm/disarm the analog travel stream (input report 0x05). */
+function magnetismReportFrame(on: boolean): Uint8Array {
+  const f = new Uint8Array(REPORT_LEN)
+  f[0] = CMD.SET_MAGNETISM_REPOR
+  f[1] = on ? 1 : 0
+  applyChecksum(f, Checksum.BIT7)
+  return f
+}
+
 /** USB polling rates supported by the family SET/GET_REPORT enums. */
 export const REPORT_RATES = [8000, 4000, 2000, 1000, 500, 250, 125] as const
 
@@ -362,6 +371,27 @@ export class AkkoClient {
     applyChecksum(f, Checksum.BIT7)
     await this.t.sendFeature(f)
     await new Promise((s) => setTimeout(s, settleMs))
+  }
+
+  /** Switch the board's live magnetism channel (SET_MAGNETISM_REPOR, 0x1b).
+   *
+   *  With it on, the keyboard pushes input report 5 on its vendor interface for
+   *  the key being moved, carrying the analog travel of that key. That is what
+   *  lets the cutaway descend gradually and only flip to "actuated" when travel
+   *  actually passes the configured point, instead of jumping on the digital
+   *  report. The official client uses the same switch for its travel test
+   *  (磁轴.模拟测试 in research/akko-cloud-v4), and nothing is read back here:
+   *  the arrival of report 5 is the only honest proof the channel is live. */
+  async setKeyMagnetismReport(on: boolean, { settleMs = 150 }: { settleMs?: number } = {}): Promise<void> {
+    await this.t.sendFeature(magnetismReportFrame(on))
+    await new Promise((s) => setTimeout(s, settleMs))
+  }
+
+  /** Same switch, no settle wait: for the moment the page is going away, where
+   *  the board keeps the travel channel armed until it is told to stop. */
+  async releaseKeyMagnetismReport(): Promise<void> {
+    const send = this.t.sendFeatureFinal ?? this.t.sendFeature
+    await send.call(this.t, magnetismReportFrame(false))
   }
 
   /** Per-key magnetic parameter array (u16, UI-units — see magnetRawToMm).

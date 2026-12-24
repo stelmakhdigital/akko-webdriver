@@ -1,5 +1,5 @@
 import { bindingLabel, bindingToQuad, CONSUMER_KEYS, decodeKeymap, FACTORY_MATRIX, KNOB_SLOTS, quadToBinding, type Binding } from '../protocol/keymap'
-import { KEYMAP, type KeyDef } from './model'
+import { KEYMAP, type KeyDef , setHint} from './model'
 
 export interface KeymapHooks {
   ready: () => boolean
@@ -155,35 +155,35 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
 
   const load = async () => {
     if (!h.ready()) return
-    msg.textContent = 'Чтение слоя…'
+    setHint(msg, 'Чтение слоя…', 'busy')
     try {
       cache.set(Number(layerSel.value), await h.load(Number(layerSel.value)))
       render()
-      msg.textContent = ''
+      setHint(msg, '', 'info')
     } catch (e) {
-      msg.textContent = `Ошибка: ${e instanceof Error ? e.message : e}`
+      setHint(msg, `Ошибка: ${e instanceof Error ? e.message : e}`, 'err')
     }
   }
   layerSel.addEventListener('change', () => void load())
 
   const doWrite = async (slot: number, quad: [number, number, number, number], ok: string) => {
     if (!h.ready()) {
-      msg.textContent = 'Подключите клавиатуру'
+      setHint(msg, 'Подключите клавиатуру', 'warn')
       return
     }
-    msg.textContent = 'Запись…'
+    setHint(msg, 'Запись…', 'busy')
     try {
       await h.apply(Number(layerSel.value), slot, quad)
       cache.delete(Number(layerSel.value))
       await load()
-      msg.textContent = ok
+      setHint(msg, ok, 'ok')
     } catch (e) {
-      msg.textContent = `Ошибка: ${e instanceof Error ? e.message : e}`
+      setHint(msg, `Ошибка: ${e instanceof Error ? e.message : e}`, 'err')
     }
   }
   const writeSelected = (b: Binding) => {
     if (selected === null) {
-      msg.textContent = 'Сначала выберите клавишу'
+      setHint(msg, 'Сначала выберите клавишу', 'warn')
       return
     }
     void doWrite(selected, bindingToQuad(b), 'Назначение записано ✓')
@@ -194,7 +194,7 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
   const pickHint = q('[data-pick-hint]')!
   q('[data-pick-key]')!.addEventListener('click', () => {
     if (selected === null) {
-      msg.textContent = 'Сначала выберите целевую клавишу'
+      setHint(msg, 'Сначала выберите целевую клавишу', 'warn')
       return
     }
     pickingSource = true
@@ -211,7 +211,7 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
   q('[data-write-disable]')!.addEventListener('click', () => writeSelected({ type: 'forbidden' }))
   q('[data-restore]')!.addEventListener('click', () => {
     if (selected === null) {
-      msg.textContent = 'Сначала выберите клавишу'
+      setHint(msg, 'Сначала выберите клавишу', 'warn')
       return
     }
     void doWrite(selected, [...FACTORY_MATRIX.subarray(selected * 4, selected * 4 + 4)] as [number, number, number, number], 'Заводское назначение восстановлено ✓')

@@ -8,6 +8,9 @@
 export interface FeatureTransport {
   /** Send a 64-byte feature report (request). */
   sendFeature(data: Uint8Array): Promise<void>
+  /** Last request of the page's life: may outlive it (HTTP keepalive), so a tab
+   *  closing still hands the board back to normal instead of leaving a mode armed. */
+  sendFeatureFinal?(data: Uint8Array): Promise<void>
   /** Read a feature report (64 bytes of data, without the ID prefix). */
   readFeature(): Promise<Uint8Array>
   close(): Promise<void>
@@ -51,6 +54,29 @@ export function pickVendorCollection(
   ) ?? boot[0]
 }
 
+/** 'kbd' = press/release state, 'vendor' = live analog travel channel. */
+export type InputChannel = 'kbd' | 'vendor'
+
+/** reportId -> channel, from the device's own collections. Older Chromium builds
+ *  expose neither reportInfos nor inputReports, so the collection's report id
+ *  list is the last resort: it can only over-accept, never miss a channel. */
+export function inputChannels(dev: HIDDevice): Map<number, InputChannel> {
+  const out = new Map<number, InputChannel>()
+  for (const c of dev.collections) {
+    const kind: InputChannel | null =
+      c.usagePage === 0x07 ? 'kbd' : c.usagePage >= 0xff00 ? 'vendor' : null
+    if (!kind) continue
+    for (const id of inputReportIds(c)) out.set(id, kind)
+  }
+  return out
+}
+
+function inputReportIds(c: HIDDeviceCollection): number[] {
+  if (c.inputReports?.length) return c.inputReports.map((r) => r.reportId)
+  if (c.reportInfos?.length) return c.reportInfos.filter((r) => r.type === 'input').map((r) => r.reportId)
+  return [...(c.reportIds ?? [])]
+}
+
 export class WebHidTransport implements FeatureTransport {
   private constructor(
     private dev: HIDDevice,
@@ -61,20 +87,18 @@ export class WebHidTransport implements FeatureTransport {
     return this.dev
   }
 
-  /** Subscribe to standard keyboard (usage page 0x07) input reports so the
-   *  UI can animate physical presses. Returns an unsubscribe function.
-   *  Reports from other collections are filtered out by reportId. */
-  onKeyboardReport(cb: (data: Uint8Array) => void): () => void {
-    const kbdIds = new Set(
-      this.dev.collections
-        .filter((c) => c.usagePage === 0x07)
-        .flatMap((c) => c.reportIds ?? []),
-    )
-    if (kbdIds.size === 0) return () => {}
+  /** Subscribe to the input reports that describe the board's live state:
+   *  keyboard collections (usage page 0x07, press/release) and the vendor one
+   *  (0xFF00+, whose report 5 carries the analog travel of a moving key).
+   *  Reports from other collections (consumer keys, mouse) are filtered out. */
+  onKeyboardReport(cb: (reportId: number, data: Uint8Array, kind: InputChannel) => void): () => void {
+    const channels = inputChannels(this.dev)
+    if (channels.size === 0) return () => {}
     const h = (e: Event) => {
       const ev = e as Event & { reportId: number; data: DataView }
-      if (!kbdIds.has(ev.reportId)) return
-      cb(new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength))
+      const kind = channels.get(ev.reportId)
+      if (!kind) return
+      cb(ev.reportId, new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength), kind)
     }
     this.dev.addEventListener('inputreport', h)
     return () => this.dev.removeEventListener('inputreport', h)

@@ -1,4 +1,5 @@
 import type { KeyDef } from './model'
+import { setHint } from './model'
 
 export interface SnapPair {
   a: number
@@ -25,16 +26,13 @@ export interface SocdPanel {
 export function createSocdPanel(host: HTMLElement, h: SocdHooks): SocdPanel {
   host.innerHTML = `
     <h2>SOCD / Snap-пара</h2>
-    <div class="cols">
-      <div class="col">
-        <div class="hint">Две клавиши «быстрой остановки» (A/D, W/S…): свежее нажатие
-          гасит удерживаемое. Пары записываются в KEYMODE+SNAP, проверка чтением.</div>
-        <div class="btns"><button data-add>Создать пару</button>
-          <button data-cancel hidden>Отмена</button></div>
-        <div class="hint" data-status></div>
-      </div>
-      <div class="col"><div data-pairs class="pairs"></div></div>
+    <div class="toolrow">
+      <p class="lede">Свежее нажатие гасит удерживаемое — пары A/D или W/S. Пишется в KEYMODE+SNAP, проверка чтением.</p>
+      <div class="btns"><button class="primary" data-add>Создать пару</button>
+        <button data-cancel hidden>Отмена</button></div>
     </div>
+    <div data-pairs class="pairs"></div>
+    <div class="hint" data-status aria-live="polite"></div>
   `
   const q = (s: string) => host.querySelector<HTMLElement>(s)!
   const add = q('[data-add]') as HTMLButtonElement
@@ -50,8 +48,8 @@ export function createSocdPanel(host: HTMLElement, h: SocdHooks): SocdPanel {
     list.replaceChildren()
     if (pairs.length === 0) {
       const d = document.createElement('div')
-      d.className = 'hint'
-      d.textContent = 'Пар нет'
+      d.className = 'empty'
+      d.textContent = 'Пар нет. Нажмите «Создать пару» и кликните две клавиши на схеме.'
       list.append(d)
       return
     }
@@ -62,13 +60,14 @@ export function createSocdPanel(host: HTMLElement, h: SocdHooks): SocdPanel {
       name.textContent = `${h.label(p.a)} ↔ ${h.label(p.b)}`
       const rm = document.createElement('button')
       rm.textContent = 'Убрать'
+      rm.setAttribute('aria-label', `Убрать пару ${h.label(p.a)} и ${h.label(p.b)}`)
       rm.addEventListener('click', async () => {
         try {
           await h.unbind(p.a, p.b)
-          status.textContent = 'Пара убрана ✓'
+          setHint(status, 'Пара убрана ✓', 'ok')
           h.onChanged()
         } catch (e) {
-          status.textContent = `Ошибка: ${e instanceof Error ? e.message : e}`
+          setHint(status, `Ошибка: ${e instanceof Error ? e.message : e}`, 'err')
         }
       })
       row.append(name, rm)
@@ -80,7 +79,7 @@ export function createSocdPanel(host: HTMLElement, h: SocdHooks): SocdPanel {
     picking = on ? [] : null
     add.hidden = on
     cancel.hidden = !on
-    status.textContent = on ? 'Кликни первую клавишу' : ''
+    setHint(status, on ? 'Кликните первую клавишу' : '', 'warn')
   }
 
   add.addEventListener('click', () => h.ready() && setPicking(true))
@@ -89,26 +88,26 @@ export function createSocdPanel(host: HTMLElement, h: SocdHooks): SocdPanel {
   function handleKeyPick(key: KeyDef): boolean {
     if (picking === null) return false
     if (picking.length === 1 && key.slot === picking[0]) {
-      status.textContent = 'Нужны две разные клавиши'
+      setHint(status, 'Нужны две разные клавиши', 'warn')
       return true
     }
     picking.push(key.slot)
     if (picking.length === 1) {
-      status.textContent = `Первая: ${key.label}. Кликни вторую`
+      setHint(status, `Первая: ${key.label}. Кликните вторую`, 'warn')
       return true
     }
     const [a, b] = picking as [number, number]
-    status.textContent = 'Запись пары…'
+    setHint(status, 'Запись пары…', 'busy')
     void (async () => {
       try {
         await h.bind(a, b)
         setPicking(false)
-        status.textContent = 'Пара записана ✓'
+        setHint(status, 'Пара записана ✓', 'ok')
         h.onChanged()
       } catch (e) {
         // Leave picking mode so the user is not stuck on a dead pair.
         setPicking(false)
-        status.textContent = `Ошибка: ${e instanceof Error ? e.message : e}`
+        setHint(status, `Ошибка: ${e instanceof Error ? e.message : e}`, 'err')
       }
     })()
     return true

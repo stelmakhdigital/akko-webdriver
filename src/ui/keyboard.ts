@@ -1,4 +1,4 @@
-import { KEYMAP, colorForTravel, fmtMm, isCustomRt, type KeyDef } from './model'
+import { KEYMAP, colorAtWarmth, colorForTravel, fmtMm, isCustomRt, type KeyDef } from './model'
 
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
@@ -10,8 +10,12 @@ export interface KeyboardView {
   select: (slot: number | null) => void
   /** Outline slots that belong to a snap/SOCD pair. */
   setMarked: (slots: Set<number>) => void
-  /** Animate a key press/release (pointer now, live input reports later). */
+  /** Currently selected slot (null = none). */
+  currentSlot: () => number | null
+  /** Animate a key press/release (pointer). */
   press: (slot: number, down: boolean) => void
+  /** Mark a key the device itself reports as actuated (live HID input report). */
+  held: (slot: number, down: boolean) => void
   /** Switch fill between travel heat-map and user-picture RGB. */
   setColorMode: (mode: 'travel' | 'picture') => void
   /** Feed the decoded user picture (slot -> rgb). */
@@ -44,10 +48,12 @@ export function renderKeyboard(
   grad.setAttribute('id', 'heatGrad')
   grad.setAttribute('x1', '0')
   grad.setAttribute('x2', '1')
-  for (const [off, color] of [['0%', 'var(--accent)'], ['100%', 'var(--cap)']] as const) {
+  // sampled from the same ramp the keys use, so the legend cannot drift from the board
+  const LEGEND_STOPS = 6
+  for (let i = 0; i < LEGEND_STOPS; i++) {
     const stop = document.createElementNS(SVG_NS, 'stop')
-    stop.setAttribute('offset', off)
-    stop.setAttribute('style', `stop-color:${color}`)
+    stop.setAttribute('offset', `${(i / (LEGEND_STOPS - 1)) * 100}%`)
+    stop.setAttribute('style', `stop-color:${colorAtWarmth(1 - i / (LEGEND_STOPS - 1))}`)
     grad.append(stop)
   }
   defs.append(grad)
@@ -65,7 +71,7 @@ export function renderKeyboard(
   defs.append(sheen)
   svg.append(defs)
 
-  const groups = new Map<number, { g: SVGGElement; fill: SVGRectElement | SVGCircleElement; dot: SVGCircleElement }>()
+  const groups = new Map<number, { g: SVGGElement; fill: SVGRectElement | SVGCircleElement; dot: SVGCircleElement; led: SVGCircleElement }>()
   for (const k of drawn) {
     const g = document.createElementNS(SVG_NS, 'g')
     g.setAttribute('class', 'key')
@@ -165,7 +171,7 @@ export function renderKeyboard(
       }
     })
     svg.append(g)
-    groups.set(k.slot, { g, fill: shape, dot })
+    groups.set(k.slot, { g, fill: shape, dot, led })
   }
 
   // heat legend: short travel (hot) -> long travel (slate), 0.10..3.40 mm
@@ -224,21 +230,31 @@ export function renderKeyboard(
   let colors = new Map<number, number>()
 
   const toHex = (n: number) => '#' + n.toString(16).padStart(6, '0')
+  const IDLE_FILL = '#1b242b'
   function repaint() {
     for (const k of drawn) {
       const el = groups.get(k.slot)!
       if (mode === 'picture') {
         el.fill.setAttribute('fill', toHex(colors.get(k.slot) ?? 0))
       } else {
+        // raw 0 means "no reading yet" (device not connected / no REPORT_ALL yet).
+        // Painting it as a travel value would claim a minimum actuation everywhere.
         const raw = triggerRef[k.slot] ?? 0
-        el.fill.setAttribute('fill', colorForTravel(raw, stepRef * 0.1, stepRef * 3.4))
+        el.fill.setAttribute('fill', raw > 0 ? colorForTravel(raw, stepRef * 0.1, stepRef * 3.4) : IDLE_FILL)
+        el.fill.dataset.empty = raw > 0 ? 'false' : 'true'
       }
       const v = el.g.querySelector('.val')!
       const raw = triggerRef[k.slot] ?? 0
       v.textContent = raw > 0 && mode === 'travel' ? fmtMm(raw, stepRef) : ''
       el.dot.style.opacity = rtRef !== undefined && isCustomRt(rtRef[k.slot] ?? 0) ? '1' : '0'
+      // a lit dot per key is only meaningful when we know the per-key colour
+      const color = colors.get(k.slot) ?? 0
+      el.led.style.opacity = mode === 'picture' && color > 0 ? '1' : '0'
+      if (mode === 'picture') el.led.setAttribute('fill', toHex(color))
     }
-    legend.style.display = mode === 'travel' ? '' : 'none'
+    // the heat scale is only honest once at least one key actually reports
+    const reading = drawn.some((k) => (triggerRef[k.slot] ?? 0) > 0)
+    legend.style.display = mode === 'travel' && reading ? '' : 'none'
   }
 
   return {
@@ -265,8 +281,12 @@ export function renderKeyboard(
       for (const [slot, el] of groups)
         el.g.classList.toggle('pair', slots.has(slot))
     },
+    currentSlot: () => selected,
     press(slot, down) {
       groups.get(slot)?.g.classList.toggle('pressed', down)
+    },
+    held(slot, down) {
+      groups.get(slot)?.g.classList.toggle('held', down)
     },
     setColorMode(m) {
       mode = m

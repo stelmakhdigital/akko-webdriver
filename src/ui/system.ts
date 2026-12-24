@@ -1,4 +1,5 @@
 import type { KbOption, SleepTime } from '../protocol/client'
+import { setHint } from './model'
 import { REPORT_RATES } from '../protocol/client'
 
 export interface SystemHooks {
@@ -90,16 +91,16 @@ export function createSystemPanel(host: HTMLElement, h: SystemHooks) {
 
   const guard = async (fn: () => Promise<void>, ok: string) => {
     if (!h.ready()) {
-      msg.textContent = 'Подключите клавиатуру'
+      setHint(msg, 'Подключите клавиатуру', 'warn')
       return
     }
-    msg.textContent = 'Запись…'
+    setHint(msg, 'Запись…', 'busy')
     try {
       await fn()
       // Rate sets its own message inside fn (ok is ''); don't erase it.
-      if (ok) msg.textContent = ok
+      if (ok) setHint(msg, ok, 'ok')
     } catch (e) {
-      msg.textContent = `Ошибка: ${e instanceof Error ? e.message : e}`
+      setHint(msg, `Ошибка: ${e instanceof Error ? e.message : e}`, 'err')
     }
   }
 
@@ -107,9 +108,8 @@ export function createSystemPanel(host: HTMLElement, h: SystemHooks) {
     void guard(async () => {
       const hz = Number(rateSel.value)
       const ok = await h.setRate(hz)
-      msg.textContent = ok
-        ? `Частота ${hz} Гц ✓`
-        : `Записано ${hz} Гц — устройство могло переподключиться, проверьте связь`
+      if (ok) setHint(msg, `Частота ${hz} Гц ✓`, 'ok')
+      else setHint(msg, `Записано ${hz} Гц — устройство могло переподключиться, проверьте связь`, 'warn')
     }, ''),
   )
   q('[data-optapply]')!.addEventListener('click', () =>

@@ -6,9 +6,10 @@ import '@fontsource/ibm-plex-mono/400.css'
 import '@fontsource/ibm-plex-mono/500.css'
 import '@fontsource/ibm-plex-mono/600.css'
 import { AkkoClient, MagnetParam, magnetStepMultiplier } from './protocol/client'
-import { parseHidKeyboardReport } from './protocol/input'
 import { MagnetismMockTransport } from './device/mock'
 import { LoggingTransport, WebHidTransport, hidFingerprint } from './protocol/transport'
+import { bridgeCandidates, discoverBridge, HttpHidTransport, probeBridge,
+  type BridgeInfo, type BridgeInput, type BridgeMatch } from './protocol/remote'
 import { renderKeyboard } from './ui/keyboard'
 import { createEditor } from './ui/editor'
 import { createSocdPanel, type SnapPair } from './ui/socd'
@@ -17,16 +18,23 @@ import { createSystemPanel } from './ui/system'
 import { createMacroPanel } from './ui/macro'
 import { createKeymapPanel } from './ui/keymap'
 import { createFirmwarePanel } from './ui/firmware'
+import { createLivePresses } from './ui/live'
+import { parseTravelReport } from './protocol/input'
 import type { KbOption, SleepTime } from './protocol/client'
 import type { LightSetting } from './protocol/light'
-import { DEFAULT_RAW, KEYMAP, type KeyDef } from './ui/model'
+import { DEFAULT_RAW, KEYMAP, setHint, type KeyDef } from './ui/model'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T
+
+/** Demo mode (?demo=1): no hardware — drive the whole UI from the stateful
+ *  mock seeded with plausible factory values, so screenshots/reviews work
+ *  without a keyboard. */
+const DEMO = new URLSearchParams(location.search).has('demo')
 const status = $('status')
 const frames = $('frames')
 
-function setStatus(text: string, cls?: 'ok' | 'err') {
+function setStatus(text: string, cls?: 'ok' | 'err' | 'warn' | 'busy') {
   status.textContent = text
   status.className = cls ?? ''
 }
@@ -91,8 +99,16 @@ function showInspector(key: KeyDef) {
   q<HTMLElement>('[data-rt]').textContent = mm(state?.live[MagnetParam.RtTrigger]?.[key.slot])
 }
 
-const view = renderKeyboard($('keyboard'), (key) => {
-  if (!state) return
+/** Keep the inspector in step with whatever the device just reported. */
+function refreshInspector() {
+  const slot = view.currentSlot()
+  const key = KEYMAP.find((k) => k.slot === (slot ?? -1))
+  if (key) showInspector(key)
+}
+
+/** Select a key and hand it to the panel that owns the current tab. Clicks and
+ *  physical presses go through here, so both feel identical. */
+function pickKey(key: KeyDef) {
   showInspector(key)
   view.select(key.slot)
   if (activeTab === 'socd' && socd.handleKeyPick(key)) return
@@ -104,11 +120,18 @@ const view = renderKeyboard($('keyboard'), (key) => {
     keymapPanel.select(key.slot)
     return
   }
-  if (activeTab === 'editor') editor.show(key, state.stepMult)
-})
+  if (activeTab === 'editor') editor.show(key, state?.stepMult ?? 200)
+}
+
+const view = renderKeyboard($('keyboard'), pickKey)
 const editor = createEditor($('editor'), {
   ready: () => state !== null,
-  getRaw: (slot, param) => state?.live[param]?.[slot] ?? DEFAULT_RAW.travel,
+  getRaw: (slot, param) => {
+    const live = state?.live[param]?.[slot]
+    if (live !== undefined) return live
+    // factory default per param, so an unanswered read never pretends to be travel
+    return param === MagnetParam.RtTrigger || param === MagnetParam.RtRelease ? DEFAULT_RAW.rt : DEFAULT_RAW.travel
+  },
   rtSupported: () => state !== null,
   apply: (changes) => writeChanges(changes),
   getPicColor: (slot) => picColor(state?.pic, slot),
@@ -122,13 +145,20 @@ const editor = createEditor($('editor'), {
     state.pic = pic
     view.setColors(picMap(pic))
   },
+  setLiveTravel: DEMO
+    ? undefined
+    : async (on) => {
+        if (!state) throw new Error('нет устройства')
+        await state.client.setKeyMagnetismReport(on)
+        localStorage.setItem(LIVE_STORE, on ? '1' : '0')
+      },
 })
 
 // initial paint: grey, unconfigured keyboard
 view.update(new Uint16Array(128), 200)
 
 let picMode = false
-const cmBtn = $('colormode')
+const cmBtn = $('colormode') as HTMLButtonElement
 cmBtn.addEventListener('click', () => {
   picMode = !picMode
   view.setColorMode(picMode ? 'picture' : 'travel')
@@ -243,7 +273,7 @@ const firmware = createFirmwarePanel($('firmware'), {
     } finally {
       await boot.close().catch(() => undefined)
       state = null
-      setStatus('Прошивка обновлена — переподключите клавиатуру')
+      setStatus('Прошивка обновлена — переподключите клавиатуру', 'ok')
     }
   },
 })
@@ -288,20 +318,35 @@ async function writeChanges(
     list.push({ slot: c.slot, raw: c.raw })
     byParam.set(c.param, list)
   }
-  for (const [param, list] of byParam) {
-    const current = state.live[param]!
-    const desired = current.slice()
-    for (const { slot, raw } of list) desired[slot] = raw
-    await state.client.setMagnetismSlots(param, desired, current)
-    const readback = await state.client.getMagnetismArray(param, MAGNET_PAGES)
-    for (const { slot, raw } of list)
-      if (readback[slot] !== raw)
-        throw new Error(
-          `slot ${slot}: записано ${readback[slot]}, ожидалось ${raw}`,
-        )
-    state.live[param] = readback
+  try {
+    for (const [param, list] of byParam) {
+      const current = state.live[param]!
+      const desired = current.slice()
+      for (const { slot, raw } of list) desired[slot] = raw
+      await state.client.setMagnetismSlots(param, desired, current)
+      const readback = await state.client.getMagnetismArray(param, MAGNET_PAGES)
+      // The read-back is the truth whether or not it matches what we wanted.
+      state.live[param] = readback
+      for (const { slot, raw } of list)
+        if (readback[slot] !== raw)
+          throw new Error(
+            `slot ${slot}: записано ${readback[slot]}, ожидалось ${raw}`,
+          )
+    }
+  } catch (e) {
+    // A half-finished write must not leave invented values on screen: pull the
+    // real state back (best effort) and repaint before reporting the failure.
+    try {
+      state.live = await readAllMagnetism(state.client)
+    } catch {
+      /* device already gone — the disconnect path handles it */
+    }
+    view.update(state.live[MagnetParam.Trigger]!, state.stepMult, state.live[MagnetParam.RtTrigger])
+    refreshInspector()
+    throw e
   }
   view.update(state.live[MagnetParam.Trigger]!, state.stepMult, state.live[MagnetParam.RtTrigger])
+  refreshInspector()
   // Instrument feedback: flash the written keys briefly.
   for (const slot of new Set(changes.map((c) => c.slot))) {
     const g = document.querySelector<SVGGElement>(`.kb .key[data-slot="${slot}"]`)
@@ -311,10 +356,43 @@ async function writeChanges(
   }
 }
 
-/** Demo mode (?demo=1): no hardware — drive the whole UI from the stateful
- *  mock seeded with plausible factory values, so screenshots/reviews work
- *  without a keyboard. */
-const DEMO = new URLSearchParams(location.search).has('demo')
+
+/** WebHID needs the board on the browser's own host; anything else has to come
+ *  through scripts/hid-bridge.py. ?hid=<url> wins over the saved value. */
+const HID_STORE = 'akko.hid-bridge'
+function readBridgeConfig(): { url: string; token: string } {
+  const q = new URLSearchParams(location.search)
+  return {
+    url: (q.get('hid') ?? localStorage.getItem(HID_STORE + '-url') ?? '').trim(),
+    token: (q.get('hidtoken') ?? localStorage.getItem(HID_STORE + '-token') ?? '').trim(),
+  }
+}
+let bridgeCfg = readBridgeConfig()
+/** Feature transport of the live bridge link; also the door to /input. */
+let bridgeTransport: HttpHidTransport | null = null
+/** Bridge picked up by probing, kept in memory only: a saved address is always
+ *  the user's decision. */
+let discovered: BridgeMatch | null = null
+let linkedVia: 'webhid' | 'bridge' | null = null
+let bridgeHealth: number | undefined
+const NO_AUTO = HID_STORE + '-noauto'
+/** The board's live travel channel is a device mode: remember the user's choice. */
+const LIVE_STORE = 'akko.live-travel'
+
+/** Arming the travel stream is also how the official client warns you the board
+ *  may stop typing until the mode is switched off, so leaving the page must not
+ *  leave it armed. The choice itself stays in storage: a reload re-arms it. */
+window.addEventListener('pagehide', () => {
+  if (DEMO || !state || localStorage.getItem(LIVE_STORE) !== '1') return
+  void state.client.releaseKeyMagnetismReport().catch(() => undefined)
+})
+
+/** Active bridge address ('' = plain WebHID on this computer). */
+function bridgeUrl(): string {
+  if (DEMO) return ''
+  const url = bridgeCfg.url || discovered?.url || ''
+  return url ? HttpHidTransport.normalize(url) : ''
+}
 
 function makeDemoClient(): AkkoClient {
   const t = new MagnetismMockTransport(128)
@@ -338,28 +416,37 @@ function makeDemoClient(): AkkoClient {
   return new AkkoClient(t)
 }
 
-async function connect({ reconnectOnly = false } = {}) {
+async function connect({ reconnectOnly = false, silent = false } = {}) {
   const btn = $('connect') as HTMLButtonElement
-  setStatus('Подключение…')
+  if (!silent) setStatus('Подключение…', 'busy')
   btn.disabled = true
   try {
     const kb = DEMO ? makeDemoClient() : await connectReal(reconnectOnly)
     if (!kb) {
-      setStatus(
-        reconnectOnly
-          ? 'Не подключено'
-          : 'Устройство не выбрано — проверьте кабель, режим W (провод) и нажмите «Подключить» ещё раз',
-      )
+      // The background auto-reconnect is silent: finding no previously granted
+      // device is the normal cold start, so it must not paint an error or
+      // leave a "connecting" pulse on screen.
+      if (!silent) {
+        const why = await explainMissingDevice()
+        setStatus(why.short, 'err')
+        showDiagNote(why.detail)
+      }
       return
     }
     await attach(kb)
   } catch (e) {
-    setStatus(e instanceof Error ? e.message : String(e), 'err')
+    // A background reconnect must not paint failures for a device nobody asked
+    // about; keep the reason in the frame log and stay quiet on screen.
     if (e instanceof Error) {
-      const diag = $('diag') as HTMLDetailsElement
-      diag.hidden = false
-      diag.open = true
       logFrame({ dir: 'tx', hex: 'ERR ' + (e.stack ?? e.message).slice(0, 400) })
+      if (!silent) {
+        const diag = $('diag') as HTMLDetailsElement
+        diag.hidden = false
+        diag.open = true
+        setStatus(e.message, 'err')
+      }
+    } else {
+      setStatus(String(e), 'err')
     }
   } finally {
     btn.disabled = false
@@ -367,39 +454,106 @@ async function connect({ reconnectOnly = false } = {}) {
 }
 
 async function connectReal(reconnectOnly: boolean): Promise<AkkoClient | null> {
-  const raw = reconnectOnly
-    ? await WebHidTransport.reconnect()
-    : ((await WebHidTransport.reconnect()) ?? (await WebHidTransport.request()))
-  if (!raw) return null
-  keyboardReportUnsubscribe?.()
-  keyboardReportUnsubscribe = subscribeKeyboardReports(raw)
-  const t = new LoggingTransport(raw, logFrame)
-  logFrame({ dir: 'tx', hex: 'ENV ' + hidFingerprint(raw.device) })
-  return new AkkoClient(t)
+  const url = bridgeUrl()
+  if (url) {
+    const t = await HttpHidTransport.connect(url, { token: bridgeCfg.token || undefined })
+    // the bridge carries feature reports only: press animation stays pointer-driven
+    keyboardReportUnsubscribe?.()
+    keyboardReportUnsubscribe = null
+    linkedVia = 'bridge'
+    bridgeTransport = t
+    logFrame({ dir: 'tx', hex: `ENV bridge ${t.host} -> ${t.info.dev} (${t.info.name ?? '?'})` })
+    return new AkkoClient(new LoggingTransport(t, logFrame))
+  }
+  const raw = await grabWebHid(reconnectOnly)
+  if (raw) {
+    linkedVia = 'webhid'
+    bridgeTransport = null
+    keyboardReportUnsubscribe?.()
+    keyboardReportUnsubscribe = subscribeKeyboardReports(raw)
+    const t = new LoggingTransport(raw, logFrame)
+    logFrame({ dir: 'tx', hex: 'ENV ' + hidFingerprint(raw.device) })
+    return new AkkoClient(t)
+  }
+  // Nothing on this host is normal when the board lives on another machine, so
+  // look for a bridge instead of blaming the cable.
+  const match = await autoDiscoverBridge()
+  if (!match) return null
+  discovered = match
+  try {
+    return await connectReal(false)
+  } catch (e) {
+    discovered = null
+    throw e
+  }
 }
 
-/** Animate physical key presses from standard HID keyboard reports.
- *  Degrades silently if the browser does not deliver 0x07 reports for
- *  the granted device (pointer-press animation still works). */
-const slotByUsage = new Map(KEYMAP.filter((k) => k.usage !== null).map((k) => [k.usage!, k.slot]))
-const pressedUsages = new Set<number>()
-function subscribeKeyboardReports(raw: WebHidTransport): () => void {
-  const unsubscribe = raw.onKeyboardReport((data) => {
-    const codes = parseHidKeyboardReport(data)
-    for (const u of pressedUsages)
-      if (!codes.includes(u)) {
-        pressedUsages.delete(u)
-        const slot = slotByUsage.get(u)
-        if (slot !== undefined) view.press(slot, false)
-      }
-    for (const u of codes)
-      if (!pressedUsages.has(u)) {
-        pressedUsages.add(u)
-        const slot = slotByUsage.get(u)
-        if (slot !== undefined) view.press(slot, true)
-      }
+/** WebHID grant on the browser's own host: null when the browser has no WebHID
+ *  (insecure origin included) or the chooser came back empty/cancelled. */
+async function grabWebHid(reconnectOnly: boolean): Promise<WebHidTransport | null> {
+  if (!navigator.hid) return null
+  return reconnectOnly
+    ? await WebHidTransport.reconnect()
+    : ((await WebHidTransport.reconnect()) ?? (await WebHidTransport.request()))
+}
+
+/** A bridge nobody typed an address for. Only reached when this computer's
+ *  WebHID has nothing, so a local keyboard never pays the probe cost. */
+async function autoDiscoverBridge(): Promise<BridgeMatch | null> {
+  if (DEMO || bridgeCfg.url || discovered || localStorage.getItem(NO_AUTO)) return null
+  const match = await discoverBridge(bridgeCandidates(location.host), {
+    token: bridgeCfg.token || undefined,
   })
-  return unsubscribe
+  if (!match) return null
+  ;($('hidurl') as HTMLInputElement).value = match.url
+  setHint(
+    $('hid-msg'),
+    `Мост найден сам: ${safeHost(match.url)}, видит ${match.info.dev}${match.info.name ? ` (${match.info.name})` : ''}`,
+    'ok',
+  )
+  return match
+}
+
+/** Live presses: cap highlight + travel animation + selection that follows the
+ *  finger, driven by WebHID input reports or the bridge's /input mirror. */
+function isTyping(): boolean {
+  const el = document.activeElement
+  if (!el) return false
+  const tag = el.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el as HTMLElement).isContentEditable
+}
+
+const live = createLivePresses({
+  view,
+  editor,
+  pick: pickKey,
+  typing: isTyping,
+  // vendor channel: hand the analog travel straight to the cutaway
+  travel(_reportId, payload) {
+    const t = parseTravelReport(payload, state?.stepMult ?? 200)
+    if (!t) return
+    // the frame names the key it is moving, so the cutaway follows the finger
+    // instead of animating whatever was clicked last
+    if (t.slot !== null && view.currentSlot() !== t.slot && !isTyping()) {
+      const key = KEYMAP.find((k) => k.slot === t.slot)
+      if (key) pickKey(key)
+    }
+    editor.liveTravel(t.mm)
+  },
+  // the chip means "travel passed the configured actuation point"
+  chip(on) {
+    const chip = document.querySelector<HTMLElement>('#inspector [data-live]')
+    if (!chip) return
+    chip.hidden = !on
+    if (!on) return
+    chip.classList.remove('pulse')
+    void chip.offsetWidth // restart the flash so a fast re-press is visible
+    chip.classList.add('pulse')
+  },
+})
+
+function subscribeKeyboardReports(raw: WebHidTransport): () => void {
+  return raw.onKeyboardReport((reportId, data, kind) => live.apply(reportId, data, kind))
 }
 
 async function attach(kb: AkkoClient) {
@@ -413,7 +567,7 @@ async function attach(kb: AkkoClient) {
     $('rate').textContent = rate ? `${rate >= 1000 ? rate / 1000 + 'k' : rate} Гц` : '—'
     $('diag').hidden = false
 
-    setStatus('Чтение магнитных параметров…')
+    setStatus('Чтение магнитных параметров…', 'busy')
     const live = await readAllMagnetism(kb)
     const pairs = await kb.listSnapPairs()
     const lightSetting = await kb.getLightSetting()
@@ -421,6 +575,7 @@ async function attach(kb: AkkoClient) {
     const kbOpt = await kb.getKbOption().catch(() => undefined)
     const sleep = await kb.getSleepTime().catch(() => undefined)
     state = { client: kb, stepMult: step, live, pairs, light: lightSetting, pic, kbOpt, sleep, rate }
+    setLinked(true)
     view.update(live[MagnetParam.Trigger]!, step, live[MagnetParam.RtTrigger])
     view.setColors(picMap(pic))
     socd.refresh()
@@ -430,22 +585,290 @@ async function attach(kb: AkkoClient) {
     void macro.load()
     void keymapPanel.load()
     firmware.refresh()
-    // Start with a key selected so the editor readouts are alive on connect.
-    const first = KEYMAP.find((k) => k.x !== null)
-    if (first) {
-      view.select(first.slot)
-      showInspector(first)
-      editor.show(first, step)
+    // Refresh the readouts of the key the user is looking at (boot preselects one).
+    const slot = view.currentSlot()
+    const shown = KEYMAP.find((k) => k.slot === slot) ?? KEYMAP.find((k) => k.x !== null)
+    if (shown) {
+      view.select(shown.slot)
+      showInspector(shown)
+      editor.show(shown, step)
     }
     setStatus(DEMO ? 'Демо-режим (без клавиатуры)' : 'Подключено', 'ok')
+    // the live travel channel is a device mode: restore it after a reconnect
+    if (!DEMO && localStorage.getItem(LIVE_STORE) === '1') {
+      try {
+        await kb.setKeyMagnetismReport(true)
+        editor.setLiveTravelUi(true)
+      } catch {
+        editor.setLiveTravelUi(false)
+        localStorage.setItem(LIVE_STORE, '0')
+      }
+    }
 }
 
 $('connect').addEventListener('click', () => void connect())
 
 // Info about the map even before connecting
-$('keycount').textContent = String(KEYMAP.length)
+$('keycount').textContent = String(KEYMAP.filter((k) => k.x !== null).length)
+
+/** Why the chooser came back empty — "check the cable" is usually the wrong
+ *  answer: the board may simply live on another computer. */
+async function explainMissingDevice(): Promise<{ short: string; detail: string[] }> {
+  const detail: string[] = []
+  const url = bridgeUrl()
+  const info: BridgeInfo | null = url ? await probeBridge(url, bridgeCfg.token || undefined) : null
+  const bridgeHost = url ? safeHost(url) : ''
+  if (url)
+    detail.push(
+      info
+        ? `мост ${bridgeHost}: ${info.dev} · ${info.name ?? 'устройство без имени'} · ${hex4(info.vid)}:${hex4(info.pid)}`
+        : `мост ${bridgeHost}: не отвечает — запустите python3 scripts/hid-bridge.py`,
+    )
+  if (!window.isSecureContext)
+    return {
+      short: `WebHID отключён: страница открыта по ${location.origin} — нужен https или localhost`,
+      detail: [...detail, 'откройте страницу как http://localhost:5173 (ssh -L 5173:localhost:5173) — вне secure context браузер не даёт WebHID'],
+    }
+  const hid = navigator.hid
+  if (!hid)
+    return { short: 'WebHID нет в этом браузере — откройте страницу в Chrome/Edge/Brave', detail }
+  const granted = await hid.getDevices().catch(() => [])
+  detail.push(`разрешённых WebHID-устройств: ${granted.length}`)
+  if (!info) {
+    detail.push('WebHID перечисляет только устройства того компьютера, где открыт браузер: если клавиатура воткнута в сервер, поднимите HID-мост')
+    detail.push(
+      localStorage.getItem(NO_AUTO)
+        ? 'автопоиск моста выключен (поле «Адрес моста» пустое) — введите http://127.0.0.1:3815 и нажмите «Применить»'
+        : `ищем мост сами на ${bridgeCandidates(location.host).join(', ')} — его там не оказалось`,
+    )
+  }
+  return {
+    short: `Клавиатура не видна этому браузеру${bridgeHost ? ` и не найдена через мост ${bridgeHost}` : ''}`,
+    detail,
+  }
+}
+
+const hex4 = (n: number | null | undefined) => (n === undefined || n === null ? '?' : n.toString(16).padStart(4, '0'))
+
+function safeHost(url: string): string {
+  try {
+    return new URL(url).host
+  } catch {
+    return url
+  }
+}
+
+function showDiagNote(lines: string[]) {
+  const diag = $('diag') as HTMLDetailsElement
+  diag.hidden = false
+  diag.open = true
+  $('diag-note').textContent = lines.join('   ·   ')
+}
+
+/** The bridge cannot fire HID events, so ask it whether the handle is alive. */
+function watchBridge() {
+  window.clearInterval(bridgeHealth)
+  const url = bridgeUrl()
+  if (!url || linkedVia !== 'bridge') return
+  let gone = 0
+  bridgeHealth = window.setInterval(async () => {
+    const info = await probeBridge(url, bridgeCfg.token || undefined)
+    const lost = info ? !info.opened : ++gone > 1 // a dead bridge needs two misses: one blip is noise
+    if (!lost) return
+    window.clearInterval(bridgeHealth)
+    onDeviceLost()
+    setHint(
+      $('hid-msg'),
+      info
+        ? 'Мост потерял клавиатуру — проверьте кабель на стороне сервера'
+        : `Мост ${safeHost(url)} больше не отвечает — его команды больше не доходят до клавиатуры`,
+      'warn',
+    )
+  }, 10000)
+}
+
+/** The bridge mirrors key presses but cannot push them, so the page comes and
+ *  gets them. 30 ms is well under the point where a press feels laggy, and one
+ *  request at a time means a slow poll can never pile up behind itself. */
+const BRIDGE_POLL_MS = 30
+let bridgePoll: number | undefined
+let bridgePollBusy = false
+
+function watchBridgeInputs() {
+  window.clearInterval(bridgePoll)
+  const t = bridgeTransport
+  if (linkedVia !== 'bridge') return
+  const inputs = t?.info.inputs ?? []
+  if (!t || !inputs.length) {
+    setHint(
+      $('hid-msg'),
+      'Мост не находит клавиатурный интерфейс: нажатия клавиш останутся только по клику',
+      'warn',
+    )
+    return
+  }
+  const nodes = inputs
+    .map((i: BridgeInput) => `${i.dev} (${Object.entries(i.reports).map(([id, n]) => `id ${id}: ${n} Б`).join(', ')})`)
+    .join(' и ')
+  setHint($('hid-msg'), `Нажатия в реальном времени: ${nodes}`, 'ok')
+  let roundTrip = 0
+  let ticks = 0
+  bridgePoll = window.setInterval(async () => {
+    if (bridgePollBusy || !state) return
+    bridgePollBusy = true
+    const started = performance.now()
+    try {
+      const reports = await t.pollInput()
+      // how much of the seen delay is the bridge itself, worth knowing while
+      // tuning an actuation point by ear
+      roundTrip = roundTrip ? roundTrip * 0.8 + (performance.now() - started) * 0.2 : performance.now() - started
+      if (++ticks % 50 === 0)
+        setHint($('hid-msg'), `Нажатия в реальном времени: ${nodes} · ответ моста ~${Math.round(roundTrip)} мс`, 'ok')
+      for (const r of reports) live.apply(r.reportId, r.data, r.kind)
+    } finally {
+      bridgePollBusy = false
+    }
+  }, BRIDGE_POLL_MS)
+}
+
+/** Reflect the USB link in the sidebar card and the re-read control. */
+function setLinked(on: boolean) {
+  $('device-dot').dataset.on = String(on)
+  $('devlink').textContent = on ? (linkedVia === 'bridge' ? `мост ${safeHost(bridgeUrl())}` : 'WebHID') : 'нет связи'
+  $('refresh').hidden = !on
+  $('snapshot').hidden = !on
+  watchBridgeInputs()
+  // the board colour can only come from the device picture
+  cmBtn.disabled = !on
+  if (!on) setHint($('snap-msg'), '', 'info')
+  if (on) watchBridge()
+  else window.clearInterval(bridgeHealth)
+  if (!on) {
+    window.clearInterval(bridgePoll)
+    live.clear()
+  }
+  if (!on) {
+    $('model').textContent = 'не подключено'
+    $('fw').textContent = '—'
+    $('profile').textContent = '—'
+    $('rate').textContent = '—'
+  }
+}
+
+/** Unplugging must not leave the UI asserting a live device: everything that
+ *  reads or writes goes back through the offline path. */
+function onDeviceLost() {
+  if (!state) return
+  state = null
+  bridgeTransport = null
+  keyboardReportUnsubscribe?.()
+  keyboardReportUnsubscribe = null
+  live.clear()
+  setLinked(false)
+  setStatus('Клавиатура отключена — подключите заново', 'warn')
+  const slot = view.currentSlot()
+  const shown = KEYMAP.find((k) => k.slot === (slot ?? -1)) ?? KEYMAP.find((k) => k.x !== null)
+  if (shown) {
+    showInspector(shown)
+    editor.show(shown, 200)
+  }
+  view.setMarked(new Set())
+  if (activeTab === 'socd') socd.refresh()
+}
+
+if (!DEMO && navigator.hid) {
+  navigator.hid.ondisconnect = (e) => {
+    if (e.device) onDeviceLost()
+  }
+  // Plugging the granted device back in restores the session without a click.
+  navigator.hid.onconnect = () => {
+    if (!state) void connect({ reconnectOnly: true, silent: true })
+  }
+}
+
+$('refresh').addEventListener('click', () => void connect({ reconnectOnly: true }))
+
+/** Bridge address field: save, verify, reconnect. Empty address = WebHID again. */
+const hidUrlIn = $('hidurl') as HTMLInputElement
+const hidTokenIn = $('hidtoken') as HTMLInputElement
+const hidMsg = $('hid-msg')
+hidUrlIn.value = bridgeCfg.url
+hidTokenIn.value = bridgeCfg.token
+$('hidapply').addEventListener('click', async () => {
+  bridgeCfg = { url: hidUrlIn.value.trim(), token: hidTokenIn.value.trim() }
+  discovered = null
+  localStorage.setItem(HID_STORE + '-url', bridgeCfg.url)
+  localStorage.setItem(HID_STORE + '-token', bridgeCfg.token)
+  if (!bridgeCfg.url) {
+    // An empty address is an order: stop probing, stay on local WebHID.
+    localStorage.setItem(NO_AUTO, '1')
+    setHint(hidMsg, 'Мост выключен — дальше используем WebHID этого компьютера', 'info')
+    await connect()
+    return
+  }
+  localStorage.removeItem(NO_AUTO)
+  setHint(hidMsg, `Проверяю ${safeHost(bridgeCfg.url)}…`, 'busy')
+  const info = await probeBridge(bridgeCfg.url, bridgeCfg.token || undefined)
+  if (!info) {
+    setHint(hidMsg, 'Мост не отвечает. На машине с клавиатурой: python3 scripts/hid-bridge.py', 'err')
+    return
+  }
+  setHint(hidMsg, `Мост видит ${info.dev}${info.name ? ` (${info.name})` : ''}`, 'ok')
+  await connect()
+})
+
+/** Read-only record of what the board currently reports: a diffable artifact
+ *  for the user, not a restore path (Akko Cloud stays the recovery tool). */
+function downloadSnapshot() {
+  if (!state) return
+  const mmArr = (param: MagnetParam) =>
+    Array.from(state!.live[param] ?? [], (raw) => Number((raw / state!.stepMult).toFixed(3)))
+  const snap = {
+    kind: 'akko-5075-v5-tmr-snapshot',
+    takenAt: new Date().toISOString(),
+    device: {
+      model: $('model').textContent,
+      firmware: $('fw').textContent,
+      profile: $('profile').textContent,
+      reportRateHz: state.rate ?? null,
+      rawStep: state.stepMult,
+    },
+    magnetism: {
+      triggerMm: mmArr(MagnetParam.Trigger),
+      releaseMm: mmArr(MagnetParam.Release),
+      rtDownMm: mmArr(MagnetParam.RtTrigger),
+      rtUpMm: mmArr(MagnetParam.RtRelease),
+    },
+    snapPairs: state.pairs,
+    light: state.light ?? null,
+    picture: state.pic ? Array.from(state.pic) : null,
+    kbOption: state.kbOpt ?? null,
+    sleep: state.sleep ?? null,
+  }
+  const stamp = snap.takenAt.replace(/[:]/g, '-').slice(0, 19)
+  const url = URL.createObjectURL(new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `akko-5075-${stamp}.json`
+  a.click()
+  URL.revokeObjectURL(url)
+  setHint($('snap-msg'), 'Снимок сохранён ✓', 'ok')
+}
+
+$('snapshot').addEventListener('click', downloadSnapshot)
+
+setLinked(false)
+
+// A key is selected from the first paint: the cutaway and the inspector always
+// describe a real key, while its values stay "—" until the device answers.
+const bootKey = KEYMAP.find((k) => k.x !== null)
+if (bootKey) {
+  view.select(bootKey.slot)
+  showInspector(bootKey)
+  editor.show(bootKey, 200)
+}
 
 // Re-attach silently to a previously-granted device. NEVER call
 // requestDevice() without a user gesture: on headless Chrome it stays
 // pending forever and swallows the real chooser (verified 2026-12-22).
-void connect({ reconnectOnly: true })
+void connect({ reconnectOnly: true, silent: true })

@@ -4,6 +4,7 @@ import {
   type LightMeta,
   type LightSetting,
 } from '../protocol/light'
+import { setHint } from './model'
 
 export interface LightHooks {
   ready: () => boolean
@@ -23,11 +24,11 @@ export function createLightPanel(host: HTMLElement, h: LightHooks) {
       <div class="col">
         <label class="fld"><span>Эффект</span><select data-type></select></label>
         <label class="fld" data-optrow><span>Вариант</span><select data-option></select></label>
-        <div class="row2">
+        <div class="colorline">
           <label class="fld" data-rgbrow><span>Цвет</span><input type="color" data-rgb value="#00ff00"></label>
+          <div class="swatches" data-swatches aria-label="Готовые цвета"></div>
           <label class="chk" data-dazzlerow><input type="checkbox" data-dazzle><span>Радужный</span></label>
         </div>
-        <div class="swatches" data-swatches aria-label="Готовые цвета"></div>
         <div class="preview" data-preview aria-hidden="true"></div>
       </div>
       <div class="col">
@@ -35,7 +36,7 @@ export function createLightPanel(host: HTMLElement, h: LightHooks) {
           <input type="range" min="0" max="4" step="1" data-speed aria-label="Скорость эффекта"></div>
         <div class="slider"><span>Яркость</span><output data-out-bright></output>
           <input type="range" min="0" max="4" step="1" data-bright aria-label="Яркость эффекта"></div>
-        <div class="btns"><button data-apply>Применить</button></div>
+        <div class="btns"><button class="primary" data-apply>Применить</button></div>
       </div>
     </div>
     <div class="hint" data-msg></div>
@@ -139,15 +140,15 @@ export function createLightPanel(host: HTMLElement, h: LightHooks) {
   bright.addEventListener('input', () => { outBright.textContent = bright.value; bright.style.setProperty('--fill', `${(Number(bright.value) / 4) * 100}%`) })
   q('[data-apply]')!.addEventListener('click', async () => {
     if (!h.ready()) {
-      msg.textContent = 'Подключите клавиатуру'
+      setHint(msg, 'Подключите клавиатуру', 'warn')
       return
     }
-    msg.textContent = 'Запись…'
+    setHint(msg, 'Запись…', 'busy')
     try {
       await h.apply(read())
-      msg.textContent = 'Применено ✓'
+      setHint(msg, 'Применено ✓', 'ok')
     } catch (e) {
-      msg.textContent = `Ошибка: ${e instanceof Error ? e.message : e}`
+      setHint(msg, `Ошибка: ${e instanceof Error ? e.message : e}`, 'err')
     }
   })
 

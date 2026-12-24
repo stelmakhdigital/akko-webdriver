@@ -1,3 +1,4 @@
+import { setHint } from './model'
 export interface FirmwareHooks {
   ready: () => boolean
   currentFw: () => string
@@ -14,7 +15,7 @@ export function createFirmwarePanel(host: HTMLElement, h: FirmwareHooks) {
       для модели 3800.</p>
     <label class="fld"><span>Файл прошивки</span><input type="file" accept=".bin" data-file></label>
     <label class="check"><input type="checkbox" data-confirm> Я понимаю риски и хочу обновить прошивку</label>
-    <div class="btns"><button data-flash disabled>Обновить прошивку…</button></div>
+    <div class="btns"><button class="primary" data-flash disabled>Обновить прошивку…</button></div>
     <progress data-progress value="0" max="100" hidden></progress>
     <div class="hint" data-msg></div>
   `
@@ -34,7 +35,7 @@ export function createFirmwarePanel(host: HTMLElement, h: FirmwareHooks) {
     const f = fileIn.files?.[0]
     if (!f) return
     file = new Uint8Array(await f.arrayBuffer())
-    msg.textContent = `Файл: ${f.name} (${(file.byteLength / 1024).toFixed(0)} КБ)`
+    setHint(msg, `Файл: ${f.name} (${(file.byteLength / 1024).toFixed(0)} КБ)`, 'info')
     refresh()
   })
   confirm.addEventListener('change', refresh)
@@ -47,15 +48,15 @@ export function createFirmwarePanel(host: HTMLElement, h: FirmwareHooks) {
     confirm.disabled = true
     bar.hidden = false
     bar.value = 0
-    msg.textContent = 'Вход в boot-режим…'
+    setHint(msg, 'Вход в boot-режим…', 'busy')
     try {
       await h.flash(file, name, (done) => {
         bar.value = Math.round(done * 100)
-        msg.textContent = `Запись: ${Math.round(done * 100)}%`
+        setHint(msg, `Запись: ${Math.round(done * 100)}%`, 'busy')
       })
-      msg.textContent = 'Прошивка обновлена ✓ Переподключите клавиатуру.'
+      setHint(msg, 'Прошивка обновлена ✓ Переподключите клавиатуру.', 'ok')
     } catch (e) {
-      msg.textContent = `Ошибка: ${e instanceof Error ? e.message : e} — проверьте, что устройство откликнулось; при необходимости переподключите его.`
+      setHint(msg, `Ошибка: ${e instanceof Error ? e.message : e} — проверьте, что устройство откликнулось; при необходимости переподключите его.`, 'err')
     } finally {
       btn.disabled = false
       confirm.disabled = false

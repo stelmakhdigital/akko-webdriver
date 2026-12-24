@@ -7,6 +7,7 @@ research/*.log
 research/*.status
 research/akko_fp.txt
 node_modules/
+__pycache__/
 dist/
 *.tsbuildinfo
 *.png
