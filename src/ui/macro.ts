@@ -108,7 +108,7 @@ export function createMacroPanel(host: HTMLElement, h: MacroHooks) {
     </div>
     <div class="steps-head">
       <h3>Шаги</h3>
-      <p class="hint" data-total>Длительность появится с первыми шагами</p>
+      <p class="dur" data-total>Длительность появится с первыми шагами</p>
     </div>
     <div class="steps" data-steps></div>
     <div class="hint" data-msg aria-live="polite"></div>
