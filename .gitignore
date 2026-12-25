@@ -11,5 +11,7 @@ __pycache__/
 dist/
 *.tsbuildinfo
 *.png
+!public/favicon.png
+!public/apple-touch-icon.png
 chrome-hid-policy/
 ui-review/

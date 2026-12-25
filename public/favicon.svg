@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Keycap above the point where it fires">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#182128"/><stop offset="1" stop-color="#0c1115"/>
+    </linearGradient>
+    <linearGradient id="cap" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fbd886"/><stop offset="1" stop-color="#e5a736"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="64" height="64" rx="14" fill="url(#tile)"/>
+  <rect x=".75" y=".75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#2b3740" stroke-width="1.5"/>
+
+  <!-- keycap in front view: rounded crown, wider skirt at the bottom -->
+  <path d="M17.5 15 Q17.5 10 22.5 10 H41.5 Q46.5 10 46.5 15 L49 33 H15 Z" fill="url(#cap)"/>
+  <path d="M15.9 28 H48.1 L49 33 H15 Z" fill="#c2871f"/>
+
+  <!-- the actuation point the cap is descending to -->
+  <path d="M8 41 H56" stroke="#65d39a" stroke-width="3.5" stroke-linecap="round"/>
+
+  <!-- magnet under the switch -->
+  <rect x="20.5" y="46.5" width="23" height="7" rx="3" fill="#303d4a" stroke="#465663" stroke-width="1.5"/>
+</svg>
