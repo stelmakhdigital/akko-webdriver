@@ -694,11 +694,16 @@ export class AkkoClient {
   async setSnapPair(
     a: number,
     b: number,
-    { fire = false, settleMs = 350 }: { fire?: boolean; settleMs?: number } = {},
+    { fire, settleMs = 350 }: { fire?: boolean; settleMs?: number } = {},
   ): Promise<void> {
-    const mode = KeyMode.Snap | (fire ? 0x80 : 0)
-    await this.setMagnetismSlotSimple(MagnetParam.KeyMode, a, [mode], { last: false, settleMs })
-    await this.setMagnetismSlotSimple(MagnetParam.KeyMode, b, [mode], { last: false, settleMs })
+    // bit7 of a keymode byte is that key's rapid-trigger switch (official
+    // _magnetismModesOptionToNum: mode | 128 when "fire"). Writing a mode without
+    // it turns RT off on the key, so carry the bit over unless asked otherwise.
+    const before = await this.getKeyModes()
+    const byteFor = (slot: number) =>
+      KeyMode.Snap | ((fire ?? Boolean(before[slot]! & 0x80)) ? 0x80 : 0)
+    await this.setMagnetismSlotSimple(MagnetParam.KeyMode, a, [byteFor(a)], { last: false, settleMs })
+    await this.setMagnetismSlotSimple(MagnetParam.KeyMode, b, [byteFor(b)], { last: false, settleMs })
     await this.setMagnetismSlotSimple(MagnetParam.Snap, a, [b], { last: false, settleMs })
     await this.setMagnetismSlotSimple(MagnetParam.Snap, b, [a], { last: true, settleMs })
     const modes = await this.getKeyModes()
@@ -714,8 +719,10 @@ export class AkkoClient {
     b: number,
     { settleMs = 350 }: { settleMs?: number } = {},
   ): Promise<void> {
-    await this.setMagnetismSlotSimple(MagnetParam.KeyMode, a, [KeyMode.Normal], { last: false, settleMs })
-    await this.setMagnetismSlotSimple(MagnetParam.KeyMode, b, [KeyMode.Normal], { last: true, settleMs })
+    const before = await this.getKeyModes()
+    const normal = (slot: number) => KeyMode.Normal | (before[slot]! & 0x80)
+    await this.setMagnetismSlotSimple(MagnetParam.KeyMode, a, [normal(a)], { last: false, settleMs })
+    await this.setMagnetismSlotSimple(MagnetParam.KeyMode, b, [normal(b)], { last: true, settleMs })
     const modes = await this.getKeyModes()
     if ((modes[a]! & 0x7f) === KeyMode.Snap || (modes[b]! & 0x7f) === KeyMode.Snap)
       throw new Error('snap clear verify failed: keymode still snap')

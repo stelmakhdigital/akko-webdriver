@@ -47,6 +47,32 @@ describe('snap / SOCD pairs (SIMPLE per-slot writes)', () => {
     expect(modes[9]! & 0x7f).toBe(KeyMode.Normal)
   })
 
+  /* bit7 of the keymode byte is that key's rapid-trigger switch. Binding a snap
+     pair used to write the mode without it, which silently turned RT off on both
+     keys - and the travel panel kept showing RT values the board no longer used. */
+  it('snap bind and unbind keep rapid trigger on a key that had it', async () => {
+    const { c } = setup()
+    await c.setMagnetismSlotSimple(MagnetParam.KeyMode, 8, [KeyMode.Normal | 0x80], w) // slot 8 has RT on
+    await c.setSnapPair(8, 9, w)
+    let modes = await c.getKeyModes()
+    expect(modes[8]!).toBe(KeyMode.Snap | 0x80) // RT survived the mode change
+    expect(modes[9]!).toBe(KeyMode.Snap) // a key without RT does not gain one
+    await c.clearSnapPair(8, 9, w)
+    modes = await c.getKeyModes()
+    expect(modes[8]!).toBe(0x80) // back to normal mode, RT still on
+    expect(modes[9]!).toBe(KeyMode.Normal)
+    expect(await c.listSnapPairs()).toEqual([])
+  })
+
+  it('explicit fire:false still switches rapid trigger off', async () => {
+    const { c, t } = setup()
+    await c.setMagnetismSlotSimple(MagnetParam.KeyMode, 8, [KeyMode.Normal | 0x80], w)
+    await c.setSnapPair(8, 9, { fire: false, settleMs: 1 })
+    const modes = await c.getKeyModes()
+    expect(modes[8]!).toBe(KeyMode.Snap)
+    expect(t.sent.some((f) => f[0] === 0x65 && f[1] === 7 && f[8] === KeyMode.Snap)).toBe(true)
+  })
+
   it('travel simple write keeps u16 width (low+high bytes)', async () => {
     const { c, t } = setup()
     await c.setMagnetismSlotSimple(MagnetParam.Trigger, 5, [0x90, 0x01], w) // 400
