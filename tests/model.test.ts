@@ -22,6 +22,28 @@ describe('keymap.json', () => {
     expect(byKey.VolumeUp).toBe(90)
     expect(byKey.KnobPress).toBe(92)
   })
+  it('letters and digits follow the contiguous HID legend (a=4..z=29)', () => {
+    // One of the vendor's own layout tables crosses y/z, and extracting the
+    // legend from it used to hand the Y cap the Z keycode: pressing Y lit Z.
+    for (const [i, c] of [...'abcdefghijklmnopqrstuvwxyz'].entries()) {
+      const key = KEYMAP.find((k) => k.key === `Key${c.toUpperCase()}`)
+      expect(key?.usage, `Key${c.toUpperCase()}`).toBe(4 + i)
+    }
+    for (const [i, d] of [...'1234567890'].entries()) {
+      const key = KEYMAP.find((k) => k.key === `Digit${d}`)
+      expect(key?.usage, `Digit${d}`).toBe(30 + i)
+    }
+  })
+  it('sits Y and Z on their own rows, not on each other\u2019s', () => {
+    const y = KEYMAP.find((k) => k.key === 'KeyY')!
+    const z = KEYMAP.find((k) => k.key === 'KeyZ')!
+    expect([y.usage, z.usage]).toEqual([28, 29])
+    // a usage from the board has to land on the cap the user just pressed
+    expect(y.y).toBe(111) // QWERTY row
+    expect(z.y).toBe(203) // ZXCV row
+    expect(y.label).toBe('Y')
+    expect(z.label).toBe('Z')
+  })
   it('every physical cap has geometry; knob cells share the knob circle', () => {
     const caps = KEYMAP.filter((k) => k.x !== null)
     expect(caps.length).toBeGreaterThanOrEqual(84) // 82 caps + Fn + knob area

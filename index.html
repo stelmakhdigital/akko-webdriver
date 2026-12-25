@@ -291,7 +291,9 @@
       .slider > span { color: var(--muted); font-size: var(--t-body); }
       .slider output { color: var(--accent); font: var(--t-body) var(--font-mono); text-align: right; }
       .slider input { grid-column: 1 / -1; width: 100%; min-width: 0; }
-      .range-ends { display: flex; justify-content: space-between; color: var(--faint); font: var(--t-label) var(--font-mono); }
+      /* spans both columns: the output on the right must not squeeze the end
+         labels into the left column and force "0.005 мм" onto two lines */
+      .range-ends { grid-column: 1 / -1; display: flex; justify-content: space-between; color: var(--faint); font: var(--t-label) var(--font-mono); }
       input[type=range] { height: 26px; margin: 0; appearance: none; background: transparent; cursor: pointer; }
       input[type=range]::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(90deg, var(--accent) var(--fill, 0%), var(--surface-hover) var(--fill, 0%)); }
       input[type=range]::-webkit-slider-thumb { width: 17px; height: 17px; margin-top: -6px; appearance: none; border: 2px solid var(--bg); border-radius: 50%; background: var(--accent); }

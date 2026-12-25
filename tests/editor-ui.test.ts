@@ -11,6 +11,7 @@ interface Ctl {
   dispose: () => void
   setLiveTravelUi: (on: boolean) => void
   liveTravel: (mm: number) => void
+  press: (slot: number, down: boolean) => void
   ranges: HTMLInputElement[]
   outputs: HTMLElement[]
   buttons: HTMLButtonElement[]
@@ -25,6 +26,7 @@ function mount(opts: {
   online: boolean
   raw?: number | ((p: MagnetParam) => number)
   deviceHeld?: (slot: number) => boolean
+  apply?: (changes: Array<{ slot: number; param: MagnetParam; raw: number }>) => void
 }): Ctl {
   document.body.innerHTML = '<section id="editor"></section>'
   const host = document.getElementById('editor')!
@@ -34,7 +36,7 @@ function mount(opts: {
   const editor = createEditor(host, {
     ready: () => opts.online,
     getRaw: (_slot, param) => rawOf(param),
-    apply: async () => {},
+    apply: async (changes) => opts.apply?.(changes),
     rtSupported: () => true,
     setLiveTravel: async () => {},
     deviceHeld: opts.deviceHeld,
@@ -46,6 +48,7 @@ function mount(opts: {
     dispose: () => editor.dispose(),
     setLiveTravelUi: (on) => editor.setLiveTravelUi(on),
     liveTravel: (mm) => editor.liveTravel(mm),
+    press: (slot, down) => editor.press(slot, down),
     ranges: Array.from(host.querySelectorAll<HTMLInputElement>('input[type=range]')),
     outputs: Array.from(host.querySelectorAll<HTMLElement>('.slider output')),
     buttons: Array.from(host.querySelectorAll<HTMLButtonElement>('.btns button')),
@@ -212,6 +215,85 @@ describe('keycap cutaway states', () => {
       '0.10 мм · raw 20',
       '0.10 мм · raw 20',
     ])
+  })
+
+  /* A board that was tuned outside this app can hold travel past the ceiling of
+     the model card (3.40 mm is what the official web app writes, not how far the
+     stem goes). A slider stopped at 3.40 showed a number the key did not have,
+     and the next commit rewrote it down without being asked. */
+  it('opens the travel range to what the board reports', () => {
+    const c = mount({ online: true, raw: 720 }) // 3.60 mm everywhere
+    expect(c.ranges[0]!.max).toBe('3.6')
+    expect(c.ranges[0]!.value).toBe('3.6')
+    expect(c.outputs[0]!.textContent).toBe('3.60 мм · raw 720')
+    const maxes = Array.from(document.querySelectorAll<HTMLElement>('#editor .slider [data-max]')).map(
+      (e) => e.textContent,
+    )
+    expect(maxes[0]).toBe('3.60 мм')
+    expect(document.querySelector<HTMLElement>('#editor .slider [data-max]')!.title).toMatch(/раскрыт до 3\.60/)
+    expect(document.querySelector('#editor .axis-end')!.textContent).toBe('3.60 мм')
+  })
+
+  /* Rapid trigger is a configured delta, not a measured position: a card value of
+     3.60 mm there is a bad read, and the slider has to say 2.50 and not pretend. */
+  it('keeps rapid trigger inside its card range', () => {
+    const c = mount({ online: true, raw: 720 })
+    expect(c.ranges[2]!.max).toBe('2.5')
+    expect(c.ranges[2]!.value).toBe('2.5')
+    expect(c.ranges[3]!.max).toBe('2.5')
+    // the row keeps the stored raw and admits the clamp instead of inventing a match
+    expect(c.outputs[2]!.textContent).toBe('2.50 мм · raw 720 · вне диапазона')
+    expect(c.outputs[0]!.textContent).toBe('3.60 мм · raw 720')
+    // a 0.005 mm floor must be printed as 0.005, not rounded up a whole protocol step
+    const mins = Array.from(document.querySelectorAll<HTMLElement>('#editor .slider [data-min]')).map(
+      (e) => e.textContent,
+    )
+    expect(mins[0]).toBe('0.10 мм')
+    expect(mins[2]).toBe('0.005 мм')
+  })
+
+  /* A threshold label pushed to the bottom of the ruler used to land on the same
+     baseline as the ruler's own end label and print into it. */
+  it('leaves the ruler end label a line of its own', () => {
+    const c = mount({ online: true, raw: 720 })
+    const axisEnd = document.querySelector('#editor .axis-end')!
+    const lowest = Math.max(...c.labels.map((l) => Number(l.getAttribute('y'))))
+    expect(Number(axisEnd.getAttribute('y')) - lowest).toBeGreaterThanOrEqual(12)
+  })
+
+  it('keeps the ruler covering the cursor once the range is open', () => {
+    const line = (mm: number | ((p: MagnetParam) => number)) => {
+      mount({ online: true, raw: mm })
+      return Number(document.querySelector('#editor .axis-line')!.getAttribute('y2'))
+    }
+    expect(line(720)).toBeGreaterThan(line(travelRt))
+  })
+
+  /* A key actuating at 3.60 mm cannot be shown triggering inside a 3.40 mm press:
+     the stem reached the bottom of its travel and the panel still said "released".
+     A simulated press now goes as deep as the switch does. */
+  it('crosses a threshold set past the card ceiling on a simulated press', () => {
+    vi.useFakeTimers()
+    const restore = reducedMotion()
+    try {
+      const c = mount({ online: true, raw: 720 }) // actuation 3.60 mm
+      c.press(key.slot, true)
+      expect(pos()).toBe('4.00 мм')
+      expect(document.querySelector('#editor [data-state]')?.textContent).toBe('Сработала')
+    } finally {
+      restore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('writes back the travel it displayed, not the card ceiling', async () => {
+    const writes: Array<{ slot: number; param: MagnetParam; raw: number }> = []
+    const c = mount({ online: true, raw: 720, apply: (changes) => writes.push(...changes) })
+    c.buttons[0]!.click()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(new Set(writes.map((w) => w.slot))).toEqual(new Set([key.slot]))
+    expect(writes.find((w) => w.param === MagnetParam.Trigger)!.raw).toBe(720) // 680 = the old rewrite
+    expect(writes).toHaveLength(4)
   })
 
   it('stacks threshold labels instead of overprinting them', () => {

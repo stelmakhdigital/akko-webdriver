@@ -1,6 +1,17 @@
 import { MagnetParam } from '../protocol/client'
 import { createKeyGuard, type BoardPresence } from './keyguard'
-import { KEYMAP, DEFAULT_RAW, RT_MAX_MM, RT_MIN_MM, TRAVEL_MAX_MM, TRAVEL_MIN_MM, type KeyDef , setHint} from './model'
+import {
+  KEYMAP,
+  DEFAULT_RAW,
+  fmtMmLabel,
+  MEASURE_MAX_MM,
+  RT_MAX_MM,
+  RT_MIN_MM,
+  TRAVEL_MAX_MM,
+  TRAVEL_MIN_MM,
+  type KeyDef,
+  setHint,
+} from './model'
 
 const ALL_DRAWN_SLOTS = KEYMAP.filter((k) => k.x !== null).map((k) => k.slot)
 
@@ -31,7 +42,11 @@ interface Slider {
   out: HTMLElement
   param: MagnetParam
   minMm: number
+  /** what the slider can express right now - see widenRange() */
   maxMm: number
+  /** the ceiling from the card of model 3800, never lowered */
+  cardMaxMm: number
+  endMax: HTMLElement
 }
 
 /* --- keycap diagram geometry (SVG user units) -------------------------
@@ -86,7 +101,7 @@ const diagram = `
           <line class="axis-line" x1="${AXIS_X}" y1="${ZERO_Y - 8}" x2="${AXIS_X}" y2="${yOf(TRAVEL_MAX_MM) + 8}"/>
           ${axisTicks}
           <text class="axis-cap" x="${AXIS_X}" y="${ZERO_Y - 16}">ход, мм</text>
-          <text class="axis-cap" x="${AXIS_X}" y="${yOf(TRAVEL_MAX_MM) + 26}">${TRAVEL_MAX_MM.toFixed(2)} мм</text>
+          <text class="axis-cap axis-end" x="${AXIS_X}" y="${yOf(TRAVEL_MAX_MM) + 26}">${fmtMmLabel(TRAVEL_MAX_MM)} мм</text>
 
           <!-- configured thresholds — device data, hidden until a key reads back -->
           <g class="thr-set" hidden>
@@ -231,6 +246,13 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
     { board: () => h.boardPresence?.() ?? 'none' },
   )
 
+  const isTravelParam = (p: MagnetParam) => p === MagnetParam.Trigger || p === MagnetParam.Release
+  /** How far a slider may open. Actuation and release travel are things the stem
+   *  physically does, so a board may report them past the card ceiling; rapid
+   *  trigger is a configured delta, and a number above its card is a bad read,
+   *  not a capability. */
+  const widenCeiling = (p: MagnetParam) => (isTravelParam(p) ? MEASURE_MAX_MM : RT_MAX_MM)
+
   function makeSlider(which: string, param: MagnetParam, minMm: number, maxMm: number): Slider {
     const box = q<HTMLElement>(`[data-which="${which}"]`)
     const out = box.querySelector('output')!
@@ -241,21 +263,57 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
     input.max = String(maxMm)
     input.step = '0.005'
     box.append(input)
-    const ends = box.querySelectorAll('.range-ends span')
-    ends[0]!.textContent = `${minMm.toFixed(2)} мм`
-    ends[1]!.textContent = `${maxMm.toFixed(2)} мм`
+    const ends = box.querySelectorAll<HTMLElement>('.range-ends span')
+    ends[0]!.textContent = `${fmtMmLabel(minMm)} мм`
+    ends[1]!.textContent = `${fmtMmLabel(maxMm)} мм`
+    const s: Slider = { input, out, param, minMm, maxMm, cardMaxMm: maxMm, endMax: ends[1]! }
     const syncFill = () => {
-      const pct = ((Number(input.value) - minMm) / (maxMm - minMm)) * 100
+      const pct = ((Number(input.value) - s.minMm) / (s.maxMm - s.minMm)) * 100
       input.style.setProperty('--fill', `${pct}%`)
     }
     input.addEventListener('input', () => {
       syncFill()
-      out.textContent = `${Number(input.value).toFixed(2)} мм · raw ${Math.round(Number(input.value) * stepMult)}`
+      out.textContent = `${fmtMmLabel(Number(input.value))} мм · raw ${Math.round(Number(input.value) * stepMult)}`
       updateDiagram()
       setTravel(pos)
     })
     syncFill()
-    return { input, out, param, minMm, maxMm }
+    return s
+  }
+
+  /** Open a slider up to what the board actually holds.
+   *
+   *  3.40 mm is the ceiling the official web app allows for model 3800, not a law
+   *  of the hardware: a key tuned elsewhere, or a firmware that allows more,
+   *  reports values above it. A slider that clamped those would show a number the
+   *  key does not have and quietly write the clamped one back on the next commit.
+   *  So the range opens to whatever the board reports (never past the physical
+   *  envelope), and the ruler and the end labels follow it. */
+  function widenRange(s: Slider, mm: number) {
+    const ceiling = widenCeiling(s.param)
+    if (mm > ceiling) return // an implausible reading stretches nothing
+    const hi = Math.min(ceiling, Math.max(s.maxMm, Math.ceil(mm * 20) / 20))
+    if (hi <= s.maxMm) return
+    s.maxMm = hi
+    s.input.max = String(hi)
+    s.endMax.textContent = `${fmtMmLabel(hi)} мм`
+    if (hi > s.cardMaxMm)
+      s.endMax.title =
+        `Обычно ход задают до ${fmtMmLabel(s.cardMaxMm)} мм, а эта клавиатура держит больше. ` +
+        `Диапазон раскрыт до ${fmtMmLabel(hi)} мм, чтобы записывалось её значение, а не обрезанное.`
+    s.input.style.setProperty('--fill', `${((Number(s.input.value) - s.minMm) / (hi - s.minMm)) * 100}%`)
+    if (isTravelParam(s.param)) extendRuler(hi)
+  }
+
+  /** The travel ruler ends at the configurable limit; once a board reports travel
+   *  past that limit, the ruler has to keep covering the cursor. */
+  function extendRuler(mm: number) {
+    const line = host.querySelector<SVGLineElement>('.axis-line')
+    const end = host.querySelector<SVGTextElement>('.axis-end')
+    if (!line || !end) return
+    line.setAttribute('y2', String(yOf(mm) + 8))
+    end.setAttribute('y', String(yOf(mm) + 26))
+    end.textContent = `${fmtMmLabel(mm)} мм`
   }
 
   const sliders: Slider[] = [
@@ -342,8 +400,19 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
   let introPlayed = false
   let disposed = false
 
+  /** The slider position plus the raw the board actually holds. When the two do
+   *  not describe each other the value had to be clamped, and the row says so
+   *  rather than dressing a stored outlier up as a working position. */
+  function readout(s: Slider, raw: number) {
+    const mm = Number(s.input.value)
+    const clamped = Math.abs(Math.round(mm * stepMult) - raw) > 1
+    return `${fmtMmLabel(mm)} мм · raw ${raw}${clamped ? ' · вне диапазона' : ''}`
+  }
+
   function setTravel(mm: number) {
-    pos = clamp(mm, 0, TRAVEL_MAX_MM)
+    // this is measured travel, not a configured threshold: the stem goes as far
+    // as the switch physically does, which is past the 3.40 the app lets you set
+    pos = clamp(mm, 0, MEASURE_MAX_MM)
     const shift = `translateY(${(pos * PX_PER_MM).toFixed(2)}px)`
     capAsm.style.transform = shift
     stemAsm.style.transform = shift
@@ -361,7 +430,7 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
       if (pos <= off) active = false
     }
     svg.classList.toggle('active', active)
-    posOut.textContent = `${pos.toFixed(2)} мм`
+    posOut.textContent = `${fmtMmLabel(pos)} мм`
     stateOut.textContent = active ? 'Сработала' : 'Отпущена'
     stateOut.classList.toggle('on', active)
   }
@@ -418,10 +487,17 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
     raf = requestAnimationFrame(step)
   }
 
+  /** How deep a simulated press goes. A digital press report carries no depth, so
+   *  the cutaway stops just past the actuation point; the ceiling is the travel the
+   *  switch physically has, not the 3.40 the app lets you configure, or a key set
+   *  past that would bottom out and still read "released". */
+  const pressDepth = () => clamp(thresholds().act + 0.4, 0, MEASURE_MAX_MM)
+
   function demoPress(downFor = 240) {
     if (streaming || disposed) return // the device is talking; no scripted press on top of it
     window.clearTimeout(holdTimer)
-    tweenTo(TRAVEL_MAX_MM, 150)
+    // the intro sweeps the whole card range, and far enough to cross a threshold
+    tweenTo(Math.max(TRAVEL_MAX_MM, pressDepth()), 150)
     holdTimer = window.setTimeout(() => tweenTo(0, 320), reduceMotion.matches ? 0 : downFor)
   }
 
@@ -475,6 +551,9 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
   /** Threshold lines, RT band and their annotation column. */
   function updateDiagram() {
     const { act, rel, rtDown, rtUp } = thresholds()
+    /** the actuation ruler's current end: the card limit, or wider if a board
+     *  reported travel past it (see widenRange) */
+    const rulerTop = sliders[0]!.maxMm
     const setLine = (sel: string, mm: number) => {
       const el = host.querySelector<SVGLineElement>(sel)
       if (!el) return
@@ -486,20 +565,21 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
     setLine('.thr-rel', rel)
     const band = host.querySelector<SVGRectElement>('.rt-band')
     if (band) {
-      const top = clamp(act - rtUp, 0, TRAVEL_MAX_MM)
-      const bottom = clamp(act + rtDown, 0, TRAVEL_MAX_MM)
+      const top = clamp(act - rtUp, 0, rulerTop)
+      const bottom = clamp(act + rtDown, 0, rulerTop)
       band.setAttribute('y', String(yOf(top)))
       band.setAttribute('height', String(Math.max(5, yOf(bottom) - yOf(top))))
     }
     // Labels share one column and must never overlap, even when the
     // thresholds are equal (they usually are at factory defaults).
     const rows = [
-      { sel: '.lab-act', mm: act, text: `Акт. ${act.toFixed(2)} мм` },
-      { sel: '.lab-rel', mm: rel, text: `Отп. ${rel.toFixed(2)} мм` },
-      { sel: '.lab-rt', mm: clamp(act + rtDown, 0, TRAVEL_MAX_MM), text: `RT ↓${rtDown.toFixed(2)} ↑${rtUp.toFixed(2)}` },
+      { sel: '.lab-act', mm: act, text: `Акт. ${fmtMmLabel(act)} мм` },
+      { sel: '.lab-rel', mm: rel, text: `Отп. ${fmtMmLabel(rel)} мм` },
+      { sel: '.lab-rt', mm: clamp(act + rtDown, 0, rulerTop), text: `RT ↓${fmtMmLabel(rtDown)} ↑${fmtMmLabel(rtUp)}` },
     ]
     const top = ZERO_Y + 4
-    const bottom = yOf(TRAVEL_MAX_MM) + 26
+    // above the ruler's own end label, or the two lines print over each other
+    const bottom = yOf(rulerTop) + 8
     const placed = rows
       .map((r) => ({ ...r, y: clamp(yOf(r.mm) + 4, top, bottom) }))
       .sort((a, b) => a.y - b.y)
@@ -530,9 +610,15 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
     // offline: setOffline() already parked the sliders on factory values
     if (online)
       for (const s of sliders) {
+        // the widest value the board holds anywhere sets how far the slider has to
+        // reach: a range that stops at the card limit would silently rewrite that
+        // key's real value on the next commit
+        let reported = 0
+        for (const slot of ALL_DRAWN_SLOTS) reported = Math.max(reported, h.getRaw(slot, s.param) / stepMult)
+        widenRange(s, reported)
         const raw = h.getRaw(key.slot, s.param)
         setSliderValue(s, raw / stepMult)
-        s.out.textContent = `${Number(s.input.value).toFixed(2)} мм · raw ${raw}`
+        s.out.textContent = readout(s, raw)
       }
     updateDiagram()
     window.clearTimeout(holdTimer)
@@ -598,7 +684,7 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
       const mm = (s.kind === 'travel' ? DEFAULT_RAW.travel : DEFAULT_RAW.rt) / stepMult
       s.input.value = String(mm)
       s.input.style.setProperty('--fill', `${((mm - s.minMm) / (s.maxMm - s.minMm)) * 100}%`)
-      s.out.textContent = `${mm.toFixed(2)} мм · raw ${s.kind === 'travel' ? DEFAULT_RAW.travel : DEFAULT_RAW.rt}`
+      s.out.textContent = `${fmtMmLabel(mm)} мм · raw ${s.kind === 'travel' ? DEFAULT_RAW.travel : DEFAULT_RAW.rt}`
     }
     updateDiagram()
     setTravel(pos)
@@ -654,7 +740,7 @@ export function createEditor(host: HTMLElement, h: EditorHooks) {
     press(slot: number, down: boolean) {
       if (!current || slot !== current.slot) return
       if (streaming) return // the analog channel already shows the real depth
-      if (down) tweenTo(Math.min(TRAVEL_MAX_MM, thresholds().act + 0.4), 120)
+      if (down) tweenTo(pressDepth(), 120)
       else tweenTo(0, 260)
     },
     /** Analog travel (mm) of the key the board is moving. */

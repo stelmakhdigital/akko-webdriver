@@ -33,6 +33,20 @@ usage2code.update({
     0x46: 'PrintScreen', 0x47: 'ScrollLock', 0x48: 'Pause',
 })
 
+# The USB HID Keyboard/Keypad page is contiguous for letters and digits:
+# a=0x04..z=0x1D, 1=0x1E..0=0x27. One of the vendor's own layout tables crosses
+# the last two letters (index.291e3a00.js carries code:"KeyY",value:29 and
+# code:"KeyZ",value:28 right next to the correct pair), and the loop above lets
+# the last table seen win - that is how keymap.json once gave the Y cap the Z
+# slot's keycode, and the deck lit Z when the user pressed Y. The canonical
+# pairs are applied after the vendor tables, so a crossed legend cannot win.
+CANON = {4 + i: f'Key{c.upper()}' for i, c in enumerate('abcdefghijklmnopqrstuvwxyz')}
+CANON.update({30 + i: f'Digit{d}' for i, d in enumerate('1234567890')})
+for usage, code in CANON.items():
+    if usage2code.get(usage) not in (None, code):
+        print(f'crossed vendor legend at usage {usage}: {usage2code[usage]} -> {code}')
+usage2code.update(CANON)
+
 SPECIAL = {
     (3, 233): ('VolumeUp', True), (3, 234): ('VolumeDown', True),
     (10, 14): ('KnobPress', True), (10, 1): ('FnLayerKey', False),

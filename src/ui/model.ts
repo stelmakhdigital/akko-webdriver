@@ -24,6 +24,12 @@ export const keyLabel = (slot: number): string =>
  *  travel .1–3.4 step .005; firePress/fireLift .005–2.5). */
 export const TRAVEL_MIN_MM = 0.1
 export const TRAVEL_MAX_MM = 3.4
+/** Physical envelope of the stem, mm. The card of model 3800 caps *configurable*
+ *  actuation at 3.40, but the switch travels further and the analog channel
+ *  reports what it measures: a bottomed-out key reads past 3.40 on the live
+ *  board. Anything drawing or carrying a *measurement* is allowed this far;
+ *  writing a threshold still stops at the card range by default. */
+export const MEASURE_MAX_MM = 4
 /** Rapid-trigger sensitivity range, mm of key travel delta. */
 export const RT_MIN_MM = 0.005
 export const RT_MAX_MM = 2.5
@@ -169,6 +175,15 @@ export function plural(n: number, one: string, few: string, many: string): strin
   return last >= 2 && last <= 4 ? few : many
 }
 
-/** Format raw wire value as mm with 2 decimals (fw >= 1280: ×200). */
-export const fmtMm = (raw: number, stepMult: number) =>
-  (raw / stepMult).toFixed(2)
+/** Millimetres on a 0.005 mm grid: two decimals when the third is zero, three
+ *  when it is not. Rounding 0.005 to "0.01" is a whole step of the protocol, and
+ *  tuning at exactly that step is what this page is for. */
+export const fmtMmLabel = (mm: number) => {
+  const thousandths = Math.round(mm * 1000)
+  return thousandths % 10 === 0
+    ? (thousandths / 1000).toFixed(2)
+    : (thousandths / 1000).toFixed(3)
+}
+
+/** Format raw wire value as mm (fw >= 1280: x200, so 0.005 mm per unit). */
+export const fmtMm = (raw: number, stepMult: number) => fmtMmLabel(raw / stepMult)

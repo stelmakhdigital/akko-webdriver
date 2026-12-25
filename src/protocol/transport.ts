@@ -16,10 +16,22 @@ export interface FeatureTransport {
   close(): Promise<void>
 }
 
-/** VID:PID seen wired (live) and in the official device DB (alt mode). */
+/** VID:PID seen wired (live) and in the official device DB (alt mode), plus the
+ *  ways this board reaches the computer without a cable.
+ *
+ *  The exact pairs are the ones we have actually talked to. The vendor-only
+ *  entries are what makes radio work: the official app lists its 2.4 GHz
+ *  receivers as their own device class ("dongle", usagePage 0xFFFF / usage 2,
+ *  interface 2, 8k report rate) with a product id per receiver batch, so a
+ *  pair-list would miss the one in the user's box. Vendor-only still keeps
+ *  every other keyboard out of the chooser, and a transport is only built for a
+ *  device that actually offers the vendor feature collection. */
 export const AKKO_FILTERS: HIDDeviceFilter[] = [
-  { vendorId: 0x38ee, productId: 0x0001 },
-  { vendorId: 0x3151, productId: 0x5030 },
+  { vendorId: 0x38ee, productId: 0x0001 }, // wired, live
+  { vendorId: 0x38ee, productId: 0x0000 }, // the same vendor's 2.4 GHz receiver
+  { vendorId: 0x3151, productId: 0x5030 }, // alt enumeration seen in the device DB
+  { vendorId: 0x38ee },
+  { vendorId: 0x3151 },
 ]
 
 /** Bootloader VID:PIDs (vendor 0x3151, usagePage 0xFF01/usage 1, from the
@@ -106,6 +118,32 @@ function inputReportIds(c: HIDDeviceCollection): number[] {
   if (c.inputReports?.length) return c.inputReports.map((r) => r.reportId)
   if (c.reportInfos?.length) return c.reportInfos.filter((r) => r.type === 'input').map((r) => r.reportId)
   return [...(c.reportIds ?? [])]
+}
+
+/** The chooser lets a device through, but it does not carry the vendor feature
+ *  collection this protocol speaks on. That is the normal Bluetooth answer: the
+ *  BT stack exposes the standard HID keyboard only, with no 0xFFFF channel to
+ *  write actuation points to. Radio over the USB receiver does have it, so the
+ *  message names the two things that can actually be done. */
+export class NoVendorCollectionError extends Error {
+  readonly vidPid: string
+  /** one line for the status bar; the full reason belongs to the diagnostics */
+  readonly short: string
+  constructor(dev: HIDDevice) {
+    const vid = dev.vendorId.toString(16).padStart(4, '0')
+    const pid = dev.productId.toString(16).padStart(4, '0')
+    const colls = dev.collections
+      .map((c) => `${c.usagePage.toString(16)}:${c.usage.toString(16)}`)
+      .join(' ')
+    super(
+      `Устройство ${vid}:${pid} не отдаёт служебный интерфейс 0xFFFF (коллекции: ${colls || 'нет'}). ` +
+        'По Bluetooth эти клавиатуры показывают только обычную HID-клавиатуру — писать точки активации некуда. ' +
+        'Подключите проводом либо USB-приёмником 2.4 ГГц; по Bluetooth эта клавиатура останется просто клавиатурой.',
+    )
+    this.name = 'NoVendorCollectionError'
+    this.vidPid = `${vid}:${pid}`
+    this.short = `Устройство ${vid}:${pid} не отдаёт служебный интерфейс 0xFFFF`
+  }
 }
 
 export class WebHidTransport implements FeatureTransport {
@@ -235,7 +273,11 @@ export class WebHidTransport implements FeatureTransport {
       if (e instanceof DOMException && e.name === 'NotFoundError') return null
       throw e
     }
-    if (devs.length) return WebHidTransport.fromDevice(devs[0]!)
+    // The chooser can hand back several interfaces of one board (and radio
+    // receivers come with a plain keyboard interface next to the vendor one),
+    // so the transport goes on the interface that can actually answer.
+    if (devs.length)
+      return WebHidTransport.fromDevice(devs.find((d) => pickVendorCollection(d)) ?? devs[0]!)
     try {
       devs = await nav.hid.requestDevice({ filters: [] })
     } catch (e) {
@@ -274,14 +316,7 @@ export class WebHidTransport implements FeatureTransport {
 
   static async fromDevice(dev: HIDDevice): Promise<WebHidTransport> {
     const coll = pickVendorCollection(dev)
-    if (!coll)
-      throw new Error(
-        `no 0xFFFF feature collection on ${dev.vendorId
-          .toString(16)
-         }:${dev.productId.toString(16)} [${dev.collections
-          .map((c) => c.usagePage.toString(16) + ':' + c.usage.toString(16))
-          .join(' ')}]`,
-      )
+    if (!coll) throw new NoVendorCollectionError(dev)
     if (!dev.opened) await dev.open()
     return new WebHidTransport(dev, coll)
   }

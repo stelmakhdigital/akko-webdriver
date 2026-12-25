@@ -9,7 +9,7 @@ import '@fontsource/ibm-plex-mono/500.css'
 import '@fontsource/ibm-plex-mono/600.css'
 import { AkkoClient, MagnetParam, calibrationDoneRaw, magnetStepMultiplier } from './protocol/client'
 import { MagnetismMockTransport } from './device/mock'
-import { LoggingTransport, WebHidTransport, hidFingerprint } from './protocol/transport'
+import { LoggingTransport, NoVendorCollectionError, WebHidTransport, hidFingerprint } from './protocol/transport'
 import { bridgeCandidates, discoverBridge, HttpHidTransport, probeBridge,
   type BridgeInfo, type BridgeInput, type BridgeMatch } from './protocol/remote'
 import { renderKeyboard } from './ui/keyboard'
@@ -30,6 +30,7 @@ import type { LightSetting } from './protocol/light'
 import {
   DEFAULT_RAW,
   factoryResetValues,
+  fmtMm,
   KEYMAP,
   keyLabel,
   nonFactorySlots,
@@ -110,7 +111,7 @@ function showInspector(key: KeyDef) {
   q<HTMLElement>('[data-slot]').textContent = String(key.slot)
   q<HTMLElement>('[data-usage]').textContent = key.usage === null ? '—' : `0x${key.usage.toString(16).toUpperCase().padStart(2, '0')}`
   const mm = (raw: number | undefined) =>
-    raw === undefined ? '—' : `${(raw / (state?.stepMult ?? 200)).toFixed(2)} мм`
+    raw === undefined ? '—' : `${fmtMm(raw, state?.stepMult ?? 200)} мм`
   q<HTMLElement>('[data-act]').textContent = mm(state?.live[MagnetParam.Trigger]?.[key.slot])
   q<HTMLElement>('[data-rt]').textContent = mm(state?.live[MagnetParam.RtTrigger]?.[key.slot])
 }
@@ -665,7 +666,12 @@ async function connect({ reconnectOnly = false, silent = false } = {}) {
         const diag = $('diag') as HTMLDetailsElement
         diag.hidden = false
         diag.open = true
-        setStatus(e.message, 'err')
+        // a cable-less board is a common enough answer to need its own sentence:
+        // the bar says which interface is missing, the diagnostics say what to do
+        if (e instanceof NoVendorCollectionError) {
+          setStatus(e.short, 'err')
+          showDiagNote([e.message])
+        } else setStatus(e.message, 'err')
       }
     } else {
       setStatus(String(e), 'err')

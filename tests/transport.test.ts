@@ -5,6 +5,7 @@ import {
   inputChannels,
   isKeyboardCollection,
   pickVendorCollection,
+  NoVendorCollectionError,
   WebHidTransport,
 } from '../src/protocol/transport'
 import type { FeatureTransport, InputChannel } from '../src/protocol/transport'
@@ -150,6 +151,60 @@ describe('WebHidTransport.request chooser behaviour', () => {
     await withHid(async () => [], async () => {
       await expect(WebHidTransport.request()).resolves.toBeNull()
     })
+  })
+})
+
+describe('a board without a cable (2.4 GHz receiver, Bluetooth)', () => {
+  const pair = (v: number, p: number) => AKKO_FILTERS.find((f) => f.vendorId === v && f.productId === p)
+  const withHid = async (impl: (opts: unknown) => Promise<HIDDevice[]>, fn: () => Promise<void>) => {
+    const nav = globalThis.navigator as Navigator & { hid?: unknown }
+    const orig = nav.hid
+    ;(nav as { hid?: unknown }).hid = { requestDevice: impl }
+    try { await fn() } finally { (nav as { hid?: unknown }).hid = orig }
+  }
+
+  it('offers the vendor\u2019s radio receiver, not only the wired pair', () => {
+    // the official app lists its receivers as their own class with a product id
+    // per batch (usagePage 0xFFFF / usage 2 on interface 2), so a receiver other
+    // than 0x38ee:0001 must still show up in the chooser
+    expect(pair(0x38ee, 0x0000)).toBeTruthy()
+    expect(AKKO_FILTERS).toContainEqual({ vendorId: 0x38ee })
+    expect(AKKO_FILTERS).toContainEqual({ vendorId: 0x3151 })
+    // and it stays a vendor filter: no "pick any HID device" by default
+    expect(AKKO_FILTERS.every((f) => f.vendorId !== undefined)).toBe(true)
+  })
+
+  it('puts the transport on the interface that can answer, when the receiver hands over several', async () => {
+    const plainKeyboard = {
+      vendorId: 0x38ee, productId: 0, opened: false,
+      collections: [{ usagePage: 0x01, usage: 6, reportIds: [1],
+        reportInfos: [{ reportId: 1, type: 'input' as const, reportSize: 16 }] }],
+      async open() {}, async close() {}, async sendFeatureReport() {},
+    } as unknown as HIDDevice
+    const vendorIface = {
+      vendorId: 0x38ee, productId: 0, opened: false,
+      collections: [{ usagePage: 0xffff, usage: 2, reportIds: [],
+        reportInfos: [{ reportId: 0, type: 'feature' as const, reportSize: 64 }] }],
+      async open() {}, async close() {}, async sendFeatureReport() {},
+    } as unknown as HIDDevice
+    await withHid(async () => [plainKeyboard, vendorIface], async () => {
+      const t = await WebHidTransport.request()
+      expect(pickVendorCollection(t!.device)!.usage).toBe(2)
+      expect(t!.device).toBe(vendorIface)
+    })
+  })
+
+  it('says what a Bluetooth keyboard without the vendor channel means', async () => {
+    const bt = {
+      vendorId: 0x38ee, productId: 0x0002, opened: false,
+      collections: [
+        { usagePage: 0x01, usage: 6, reportIds: [1], reportInfos: [] },
+        { usagePage: 0x0c, usage: 1, reportIds: [2], reportInfos: [] },
+      ],
+      async open() {}, async close() {}, async sendFeatureReport() {},
+    } as unknown as HIDDevice
+    await expect(WebHidTransport.fromDevice(bt)).rejects.toBeInstanceOf(NoVendorCollectionError)
+    await expect(WebHidTransport.fromDevice(bt)).rejects.toThrow(/38ee:0002[\s\S]*По Bluetooth[\s\S]*проводом/)
   })
 })
 
