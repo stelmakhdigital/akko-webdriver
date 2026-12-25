@@ -9,7 +9,8 @@ import '@fontsource/ibm-plex-mono/500.css'
 import '@fontsource/ibm-plex-mono/600.css'
 import { AkkoClient, MagnetParam, calibrationDoneRaw, magnetStepMultiplier } from './protocol/client'
 import { MagnetismMockTransport } from './device/mock'
-import { LoggingTransport, NoVendorCollectionError, WebHidTransport, hidFingerprint } from './protocol/transport'
+import { bindBoard } from './protocol/bind'
+import { LoggingTransport, NoAnswerError, NoVendorCollectionError, WebHidTransport, hidFingerprint } from './protocol/transport'
 import { bridgeCandidates, discoverBridge, HttpHidTransport, probeBridge,
   type BridgeInfo, type BridgeInput, type BridgeMatch } from './protocol/remote'
 import { renderKeyboard } from './ui/keyboard'
@@ -58,10 +59,19 @@ function setStatus(text: string, cls?: 'ok' | 'err' | 'warn' | 'busy') {
 function logFrame(e: { dir: 'tx' | 'rx'; hex: string }) {
   const line = document.createElement('div')
   line.className = e.dir
+  // A line that is not hex (ENV / PROBE / BIND / ERR) describes the link rather
+  // than one flight. Those survive the trim: by the time the user opens the
+  // diagnostics, the connect read has pushed 60 frames past them, and "which
+  // interface stayed quiet" is exactly what the report needs to show.
+  if (!/^[0-9a-f]*$/.test(e.hex)) line.classList.add('note')
   line.textContent = `${e.dir.toUpperCase()} ${e.hex}`
   frames.append(line)
   frames.scrollTop = frames.scrollHeight
-  while (frames.children.length > 60) frames.firstChild!.remove()
+  while (frames.querySelectorAll(':scope > div:not(.note)').length > 60) {
+    const victim = Array.from(frames.children).find((c) => !c.classList.contains('note'))
+    if (!victim) break
+    victim.remove()
+  }
 }
 
 const MAGNET_PAGES = 4 // 128 slots on the wire
@@ -666,9 +676,10 @@ async function connect({ reconnectOnly = false, silent = false } = {}) {
         const diag = $('diag') as HTMLDetailsElement
         diag.hidden = false
         diag.open = true
-        // a cable-less board is a common enough answer to need its own sentence:
-        // the bar says which interface is missing, the diagnostics say what to do
-        if (e instanceof NoVendorCollectionError) {
+        // "no vendor channel" and "every interface stayed quiet" are common enough
+        // answers to need their own sentence: the bar says what is wrong in one
+        // line, the diagnostics carry the full reason and what to plug in
+        if (e instanceof NoVendorCollectionError || e instanceof NoAnswerError) {
           setStatus(e.short, 'err')
           showDiagNote([e.message])
         } else setStatus(e.message, 'err')
@@ -695,6 +706,7 @@ async function connectReal(reconnectOnly: boolean): Promise<AkkoClient | null> {
   }
   const raw = await grabWebHid(reconnectOnly)
   if (raw) {
+    // the working interface is the one that answered, not the one that was picked
     linkedVia = 'webhid'
     bridgeTransport = null
     keyboardReportUnsubscribe?.()
@@ -735,13 +747,39 @@ async function connectReal(reconnectOnly: boolean): Promise<AkkoClient | null> {
   }
 }
 
-/** WebHID grant on the browser's own host: null when the browser has no WebHID
- *  (insecure origin included) or the chooser came back empty/cancelled. */
+/** WebHID link on the browser's own host: null when the browser has no WebHID
+ *  (insecure origin included) or the chooser came back empty/cancelled.
+ *
+ *  Permission is not the same thing as a working interface, and the gap shows up
+ *  on real boards: a granted but silent interface used to be the end of the
+ *  story ("device did not answer 0x8f"). So whatever the browser already allowed
+ *  gets probed first, and only when all of it stays silent does the chooser open
+ *  again for a different interface. */
 async function grabWebHid(reconnectOnly: boolean): Promise<WebHidTransport | null> {
   if (!navigator.hid) return null
-  return reconnectOnly
-    ? await WebHidTransport.reconnect()
-    : ((await WebHidTransport.reconnect()) ?? (await WebHidTransport.request()))
+  const tried = new Set<HIDDevice>()
+  const open = async (devices: HIDDevice[]): Promise<WebHidTransport | null> => {
+    const raws: WebHidTransport[] = []
+    let noVendor: NoVendorCollectionError | undefined
+    for (const dev of devices) {
+      if (tried.has(dev)) continue
+      tried.add(dev)
+      try {
+        raws.push(await WebHidTransport.fromDevice(dev))
+      } catch (e) {
+        if (e instanceof NoVendorCollectionError && !noVendor) noVendor = e
+      }
+    }
+    if (!raws.length) {
+      if (noVendor) throw noVendor
+      return null
+    }
+    return await bindBoard(raws, logFrame)
+  }
+  const granted = await WebHidTransport.grantedDevices()
+  const bound = await open(granted)
+  if (bound || reconnectOnly) return bound
+  return await open(await WebHidTransport.chooseDevices())
 }
 
 /** A bridge nobody typed an address for. Only reached when this computer's

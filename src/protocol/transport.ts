@@ -130,19 +130,34 @@ export class NoVendorCollectionError extends Error {
   /** one line for the status bar; the full reason belongs to the diagnostics */
   readonly short: string
   constructor(dev: HIDDevice) {
-    const vid = dev.vendorId.toString(16).padStart(4, '0')
-    const pid = dev.productId.toString(16).padStart(4, '0')
-    const colls = dev.collections
-      .map((c) => `${c.usagePage.toString(16)}:${c.usage.toString(16)}`)
-      .join(' ')
     super(
-      `Устройство ${vid}:${pid} не отдаёт служебный интерфейс 0xFFFF (коллекции: ${colls || 'нет'}). ` +
+      `Устройство ${deviceLabel(dev)} не отдаёт служебный интерфейс 0xFFFF (коллекции: ${collSummary(dev)}). ` +
         'По Bluetooth эти клавиатуры показывают только обычную HID-клавиатуру — писать точки активации некуда. ' +
         'Подключите проводом либо USB-приёмником 2.4 ГГц; по Bluetooth эта клавиатура останется просто клавиатурой.',
     )
     this.name = 'NoVendorCollectionError'
-    this.vidPid = `${vid}:${pid}`
-    this.short = `Устройство ${vid}:${pid} не отдаёт служебный интерфейс 0xFFFF`
+    this.vidPid = deviceLabel(dev)
+    this.short = `Устройство ${deviceLabel(dev)} не отдаёт служебный интерфейс 0xFFFF`
+  }
+}
+
+/** The request reached an interface and nothing came back. Typical for a
+ *  2.4 GHz receiver whose keyboard is switched to another channel (or paired
+ *  with a different receiver), and for a Bluetooth grant, which has no vendor
+ *  channel at all. Says which interfaces were asked, because that is the next
+ *  question the user will ask. */
+export class NoAnswerError extends Error {
+  readonly short: string
+  constructor(devs: HIDDevice[]) {
+    const where = devs.map((d) => `${deviceLabel(d)} ${collSummary(d)}`).join(' ')
+    const ids = devs.map((d) => deviceLabel(d)).join(', ')
+    super(
+      `Клавиатура молчит на всех ${devs.length} интерфейсах (${where || 'нет ни одного'}). ` +
+        'Команда дошла, ответа нет. Если это приёмник 2.4 ГГц - переключите клавиатуру в режим 2.4G ' +
+        'и проверьте, что она сопряжена с этим приёмником; по Bluetooth служебного канала нет вовсе.',
+    )
+    this.name = 'NoAnswerError'
+    this.short = `Клавиатура не ответила ни на одном интерфейсе (${ids || 'нет ни одного'})`
   }
 }
 
@@ -257,33 +272,47 @@ export class WebHidTransport implements FeatureTransport {
     return () => offs.forEach((off) => off())
   }
 
-  /** Ask the browser for the keyboard's vendor feature interface.
-   *  Returns null when the user dismisses the chooser (empty result or
-   *  NotFoundError) — a cancelled pick is not an error. If the filtered
-   *  chooser comes back empty (device enumerates under an unexpected
-   *  VID:PID), retry unfiltered and keep the first device that actually
-   *  has a vendor feature collection. */
-  static async request(): Promise<WebHidTransport | null> {
+  /** Interfaces of this vendor the browser already has permission for. Only
+   *  those carrying a vendor collection: a Bluetooth grant must not become an
+   *  accidental target just because it was permitted once. */
+  static async grantedDevices(): Promise<HIDDevice[]> {
+    const nav = navigator as Navigator & { hid?: HID }
+    if (!nav.hid) return []
+    const devs = await nav.hid.getDevices()
+    return devs.filter((d) => pickVendorCollection(d))
+  }
+
+  /** Open the chooser. Devices are returned as the browser handed them over,
+   *  vendor collection or not: a board without one is an answer worth
+   *  explaining (see NoVendorCollectionError), not an empty list.
+   *  If the filtered chooser comes back empty (the device enumerates under an
+   *  unexpected VID:PID), retry unfiltered. */
+  static async chooseDevices(): Promise<HIDDevice[]> {
     const nav = navigator as Navigator & { hid?: HID }
     if (!nav.hid) throw new Error('WebHID unsupported — use Chrome/Edge')
-    let devs: HIDDevice[] = []
-    try {
-      devs = await nav.hid.requestDevice({ filters: AKKO_FILTERS })
-    } catch (e) {
-      if (e instanceof DOMException && e.name === 'NotFoundError') return null
-      throw e
+    const ask = async (filters: HIDDeviceFilter[]): Promise<HIDDevice[]> => {
+      try {
+        return await nav.hid!.requestDevice({ filters })
+      } catch (e) {
+        if (e instanceof DOMException && e.name === 'NotFoundError') return []
+        throw e
+      }
     }
-    // The chooser can hand back several interfaces of one board (and radio
-    // receivers come with a plain keyboard interface next to the vendor one),
-    // so the transport goes on the interface that can actually answer.
-    if (devs.length)
-      return WebHidTransport.fromDevice(devs.find((d) => pickVendorCollection(d)) ?? devs[0]!)
-    try {
-      devs = await nav.hid.requestDevice({ filters: [] })
-    } catch (e) {
-      if (e instanceof DOMException && e.name === 'NotFoundError') return null
-      throw e
-    }
+    // An empty filtered chooser means the board enumerates under an unexpected
+    // id, so the unfiltered ask is worth one more prompt. A chooser that handed
+    // devices back but none with a vendor channel is already an answer (Bluetooth
+    // does this) - asking a second time only trains the user to press Escape.
+    const picked = await ask(AKKO_FILTERS)
+    if (picked.length) return picked
+    return await ask([])
+  }
+
+  /** Ask the browser for the keyboard's vendor feature interface.
+   *  Returns null when the user dismisses the chooser — a cancelled pick is not
+   *  an error. Which of the returned interfaces to work on is not decided here:
+   *  see bindBoard(), which asks each of them. */
+  static async request(): Promise<WebHidTransport | null> {
+    const devs = await WebHidTransport.chooseDevices()
     if (!devs.length) return null
     return WebHidTransport.fromDevice(devs.find((d) => pickVendorCollection(d)) ?? devs[0]!)
   }
@@ -300,17 +329,13 @@ export class WebHidTransport implements FeatureTransport {
 
   /** Re-attach to an already-granted device (no picker). */
   static async reconnect(): Promise<WebHidTransport | null> {
-    const nav = navigator as Navigator & { hid?: HID }
-    if (!nav.hid) return null
-    const devs = await nav.hid.getDevices()
-    for (const d of devs)
-      if (pickVendorCollection(d)) {
-        try {
-          return await WebHidTransport.fromDevice(d)
-        } catch {
-          /* try next */
-        }
+    for (const d of await WebHidTransport.grantedDevices()) {
+      try {
+        return await WebHidTransport.fromDevice(d)
+      } catch {
+        /* try next */
       }
+    }
     return null
   }
 
@@ -415,6 +440,21 @@ export class LoggingTransport implements FeatureTransport {
 
 export const hex = (b: Uint8Array): string =>
   Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
+
+/** vid:pid of an interface, the shortest thing that tells two of them apart. */
+export const deviceLabel = (dev: HIDDevice) =>
+  `${dev.vendorId.toString(16).padStart(4, '0')}:${dev.productId.toString(16).padStart(4, '0')}`
+
+/** What an interface claims to carry, compact: usagePage:usage/reportIds. */
+export const collSummary = (dev: HIDDevice) =>
+  `[${dev.collections
+    .map(
+      (c) =>
+        `${c.usagePage.toString(16)}:${c.usage.toString(16)}/${
+          c.reportIds ? c.reportIds.join('') || 'none' : '?'
+        }`,
+    )
+    .join(' ') || 'нет'}]`
 
 /** One-line capability fingerprint for diagnostics on exotic WebHID builds. */
 export function hidFingerprint(dev: HIDDevice): string {

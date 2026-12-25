@@ -475,3 +475,60 @@ describe('presses arrive from the board\'s other interfaces', () => {
     })
   })
 })
+
+describe('choosing without a second prompt', () => {
+  const withHid = async (impl: (opts: unknown) => Promise<HIDDevice[]>, fn: () => Promise<void>) => {
+    const nav = globalThis.navigator as Navigator & { hid?: unknown }
+    const orig = nav.hid
+    ;(nav as { hid?: unknown }).hid = { requestDevice: impl, getDevices: async () => [] }
+    try { await fn() } finally { (nav as { hid?: unknown }).hid = orig }
+  }
+
+  /* A Bluetooth board comes back with a standard keyboard collection and nothing
+     else. That is already the answer; a second chooser would just be noise. */
+  it('keeps the devices the filtered chooser returned, vendor collection or not', async () => {
+    const bt = {
+      vendorId: 0x38ee, productId: 0x0002, opened: false,
+      collections: [{ usagePage: 0x01, usage: 6, reportIds: [1], reportInfos: [] }],
+      async open() {}, async close() {}, async sendFeatureReport() {},
+    } as unknown as HIDDevice
+    const asks: unknown[] = []
+    await withHid(async (opts) => { asks.push(opts); return [bt] }, async () => {
+      const devs = await WebHidTransport.chooseDevices()
+      expect(devs).toEqual([bt])
+    })
+    expect(asks).toEqual([{ filters: AKKO_FILTERS }]) // exactly one prompt
+  })
+
+  it('asks unfiltered only when the filtered chooser came back empty', async () => {
+    const asks: unknown[] = []
+    const vendor = {
+      vendorId: 0x9999, productId: 0x0001, opened: false,
+      collections: [{ usagePage: 0xffff, usage: 2, reportIds: [],
+        reportInfos: [{ reportId: 0, type: 'feature' as const, reportSize: 64 }] }],
+      async open() {}, async close() {}, async sendFeatureReport() {},
+    } as unknown as HIDDevice
+    await withHid(async (opts) => { asks.push(opts); return asks.length === 1 ? [] : [vendor] }, async () => {
+      const devs = await WebHidTransport.chooseDevices()
+      expect(devs).toEqual([vendor])
+    })
+    expect(asks).toEqual([{ filters: AKKO_FILTERS }, { filters: [] }])
+  })
+
+  it('lists only granted interfaces that could carry the protocol', async () => {
+    const plain = { vendorId: 0x38ee, productId: 0x0002, collections: [{ usagePage: 0x01, usage: 6, reportIds: [1] }] }
+    const vendor = {
+      vendorId: 0x38ee, productId: 0x0001,
+      collections: [{ usagePage: 0xffff, usage: 2, reportIds: [],
+        reportInfos: [{ reportId: 0, type: 'feature' as const, reportSize: 64 }] }],
+    }
+    const nav = globalThis.navigator as Navigator & { hid?: unknown }
+    const orig = nav.hid
+    ;(nav as { hid?: unknown }).hid = { getDevices: async () => [plain, vendor], requestDevice: async () => [] }
+    try {
+      expect(await WebHidTransport.grantedDevices()).toEqual([vendor])
+    } finally {
+      ;(nav as { hid?: unknown }).hid = orig
+    }
+  })
+})
