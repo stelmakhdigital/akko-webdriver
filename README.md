@@ -63,7 +63,7 @@ sudo ./research/setup-udev.sh     # права 0666 на 38ee:0001 (Linux)
 
 - [docs/keyboard.md](docs/keyboard.md) — горячие клавиши, индикация, вкладки драйвера, ограничения
 - [docs/bridge.md](docs/bridge.md) — HID-мост, udev и Chrome, почему ход 3.40, а измеренный 3.60
-- [PROJECT_MEMORY.md](PROJECT_MEMORY.md) и [research/PROTOCOL.md](research/PROTOCOL.md) — протокол и ход реверс-инжиниринга
+- [docs/development.md](docs/development.md) и [research/PROTOCOL.md](research/PROTOCOL.md) — протокол и ход реверс-инжиниринга
 - [roadmap.md](roadmap.md) — что сделано и что осталось
 
 Проект неофициальный: пишет прямо в память клавиатуры, и отвечает тот, кто

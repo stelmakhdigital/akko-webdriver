@@ -222,7 +222,7 @@ LightList — объект t на **26 эффектов** (0 LightOff, 1 AlwaysO
 ## Прошивка (USB, класс kd + upgrade_usb; исследовано 2026-12-23)
 Пакет с сервера: API `/get_fw_version` -> zip (firmwareFile.bin = main MCU,
 firmwareRF/Nordic/Oled/Mled/Flash/Wh6051f — прочие чипы). Наш scope: только
-main MCU через USB, файл — загрузка пользователем (не зависим от бэкенда Akko).
+main MCU через USB, файл выбирает человек на своей машине (не зависим от бэкенда Akko).
 1. **Boot**: feature `[0x7F, 85, 170, 85, 170, 0, 0, BIT7]` (SET_BOOTLOADER +
    магия 55 AA 55 AA) -> устройство переинициализируется в boot-режим.
    `findBootDevice` ищет устройство с тем же VID/PID/usage/usagePage, что в

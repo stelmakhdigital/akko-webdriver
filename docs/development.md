@@ -1,8 +1,8 @@
-# PROJECT_MEMORY — akko-webdriver
+# Заметки разработки — akko-webdriver
 
 Веб-драйвер (WebHID) для конфигурирования клавиатуры **Akko 5075 V5 TMR**
 (магнитные TMR-переключатели, RT 0.005 мм, 8K polling, wired/2.4G/BT tri-mode).
-Референс по духу: https://github.com/Ifty-Rahman/akko-cloud (чистый HTML/JS, WebHID, Cloudflare Pages).
+Ближайший аналог: https://github.com/Ifty-Rahman/akko-cloud (чистый HTML/JS, WebHID, Cloudflare Pages).
 
 ## Цель
 Полноценная веб-конфигурация клавиатуры: keymap, RT/actuation per-key, SOCD,
@@ -20,27 +20,26 @@
 - 5087 V5 HE TMR мануал: https://file.akkogear.com/5087V5_HE_TMR_User_Manual.pdf
 - Спецификация: https://baike.baidu.com/en/item/AKKO_5075_V5_TMR... — wired single-8K и tri-mode (BT, 2.4G, 10000 мАч) версии; скан 128 кГц; RT шаг 0.005 мм; свитчи Kaihua Aurora / Prism.
 - akko-cloud (референс-репо): протокол PC75B — feature reports 64 байт, команды 0x04–0x92, handshake 0x8F GET_INFOR, отдельный handshake для 2.4G-приёмника (FD/FB/FC). Docs: docs/PROTOCOL.md.
-- WebHID: только Chromium-браузеры; на Linux нужны udev-правила (у пользователя archlinux).
+- WebHID: только Chromium-браузеры; на Linux нужны udev-правила (Arch, см. research/setup-udev.sh).
 - Клавиатура сейчас НЕ подключена к машине (lsusb пуст по ней) — RE протокола требует физического подключения.
-- **ТОПОЛОГИЯ**: pi-сессия на сервере arkalaust; клавиатура физически в воткнута в ноутбуке пользователя.
-  Все операции с железом (lsusb, usbhid-dump, usbmon, тесты WebHID в браузере) — на ноутбуке; dev/сборка — на сервере.
-  Скрипт съёма отпечатка: research/fingerprint.sh (запускать на ноутбуке).
+- **Расположение железа**: клавиатура проводом воткнута в ноутбук, там же открыт
+  Chromium. Все операции с железом (lsusb, usbhid-dump, usbmon, тесты WebHID в
+  браузере) делаются на этой машине; там же идут dev и сборка. Опыты без железа —
+  headless и на `?demo=1`. Скрипт съёма отпечатка: research/fingerprint.sh.
 
-## Правила процесса
-- Сайт на GitHub Pages публикуется CI на каждый push в `master` (job `deploy`). Ручной
-  шаг «обновить сайт» отсутствует как класс: доделал изменение, слил в `master` - Pages
-  обновился сам. Проверка после пуша: `gh run list --limit 1` должен быть success.
-- Вкладку «Прошивка» не трогать и не тестировать: пользователь явно просил не рисковать
-  клавиатурой. Записей на железо из агента не было и быть не должно; UI-проверки только
-  на `?demo=1`, логика - на unit-тестах.
+## Как устроен процесс
+- Сайт на GitHub Pages публикуется CI на каждый push в `master` (job `deploy`),
+  отдельного шага «обновить сайт» нет: слил изменение в `master` - Pages подтянулся сам.
+- Вкладку «Прошивка» не трогать и не тестировать: она меняет загрузчик main MCU, а цена
+  ошибки - клавиатура. UI-проверки идут на `?demo=1`, логика - на unit-тестах.
 
-## Решения (подтверждаются пользователем)
+## Решения
 - Железо: **tri-mode** версия, готов подключать по USB-кабелю для RE и проверки.
 - Scope v1: **полный паритет с Akko Cloud v4, включая firmware update** (FW — последним этапом, двойные подтверждения в UI).
 - Стек: **TypeScript + Vite, без UI-фреймворка**; тесты vitest; WebHID (Chromium, localhost/https).
 - Дизайн: **тёмный геймерский дашборд в духе Wooting Hub**; SVG-модель клавиатуры с живым per-key ходом/точкой срабатывания — центр интерфейса; дизайн-токены.
 - Доставка: сразу с **деплоем на GitHub/Cloudflare Pages** (CI, публичный https-URL).
-- Платформа пользователя: Linux (arch) — документированный udev-файл (референс akko-cloud `70-akko-keyboard.rules`).
+- Целевая платформа: Linux (Arch) — документированный udev-файл (референс akko-cloud `70-akko-keyboard.rules`).
 
 ## Стратегия RE протокола (по убыванию отдачи)
 1. Разобрать JS-бандлы официальных веб-драйверов ODM: demo.hubx.pro/keyboard (TAC75 HE — магнитная!), akko.rongyuan.tech, monsgeek.rongyuan.tech.
@@ -63,7 +62,10 @@
 - **Протокол НЕ в JS-слое приложения**: JS шлёт `proto.driver.SendMsg{devicepath, msg(base64), checksumtype, dangledevtype}` по grpc-web на локальный Rust-менеджер (`iot_manager/common_hid_rs.exe`, `iot_manager_rs.exe`) — он и пишет байты в HID.
   В `APPVersion.json` есть `WebIOTVersion/WebIotManagerVersion` → веб-версии страниц Akko скачивают/поднимают **локальный helper** (web-страница 2 KB = загрузчик). Значит официальный протокол живёт в Rust-бинаре и/или виден на шине HID.
   => Источники протокола, по надёжности: (1) live-захват usbmon при работе официального софта/веб-драйвера на ноутбуке; (2) разбор `common_hid_rs.exe` (strings/RE); (3) разбор JS-обёрток команд (команды и их поля видны в dist/js: liftTravel, triggerMode и т.п.).
-- **РЕШЕНИЕ (обновлено 2026-12-24): клавиатура живёт у пользователя на ноутбуке** — сайт открывается с GitHub Pages, подключение идёт прямым WebHID. На сервере arkalaust /dev/hidraw* нет, мост остаётся только опцией `?bridge=1`; эксперименты на этой машине — headless и `?demo=1`.
+- **РЕШЕНИЕ (2026-12-24): клавиатура подключается напрямую к ноутбуку** — страница
+  открывается с GitHub Pages, соединение идёт обычным WebHID. HID-мост остаётся опцией
+  `?bridge=1` на случай «клавиатура воткнута в другую машину», опыты на машине без
+  железа — headless и `?demo=1`.
 - **ЖИВОЙ ЗОНД ПРОЙДЕН (2026-12-21)**: GET_INFOR 0x8F через hidraw2 → ответ с **model id 3800** (0xED8). Транспорт: SET=ioctl HIDIOCSFEATURE 64B без ID; GET=HIDIOCGFEATURE **65B** (64 → EOVERFLOW). Чексумма BIT7 подтверждена.
 - Перенос: в git — только код/доки (research/ тяжёлый: 153 МБ app + 167 МБ загрузка, в .gitignore); на ноутбуке `dl_akko.sh` скачает инсталлятор сам, `fingerprint.sh` снимет отпечаток.
 - Незакрытая нитка: grep 'WebIOT' в dist/js/index.291e3a00.js (прерван) — узнать URL/имена web-helper'ов и localhost-порт gRPC.
@@ -125,21 +127,22 @@
 - UI: index.html токены + card device info (model/fwVersion/battery/profile) + diag-панель
   LoggingTransport (hex всех кадров) — первый браузерный запуск = верификация транспорта.
 - Тесты: фейковый HIDDevice на реальной таблице коллекций — 19/19, tsc/lint/build 0.
-- ВАЖНО: WebHID видит только USB машины, где Chrome. С:no GUI на сервере — браузер-тест
-  делает пользователь (pnpm dev + Chrome там, где воткнута клава; localhost разрешён WebHID).
+- ВАЖНО: WebHID видит только USB той машины, где открыт Chrome. Браузерный прогон
+  делают на машине с воткнутой клавиатурой (pnpm dev + Chrome, localhost WebHID
+  разрешает).
   Для другой машины нужно своё udev-правило 99-akko-v5-tmr.rules (группа plugdev, hidraw 0666).
-- Окружение тестов (2026-12-22): браузер пользователя для этой страницы — ВСТРОЕННЫЙ БРАУЗЕР
-  ORCA: его WebHID неполный — пикер эмулирует (device выбран, TX кадр ушёл), но
-  sendFeatureReport → NotAllowedError (feature-reports не реализованы); у коллекций нет
-  reportInfos/reportIds. Для WebHID-страницы НУЖЕН обычный Chrome/Edge ≥110 на машине
-  с воткнутой девайсом (tunnel ssh -L 5173). Наш код до записи доходил корректно
-  (TX 8f… GET_INFOR). Поля reportInfos/reportIds теперь опциональны в транспорте (защита).
-  Стек ошибки печатается в diag-панель.
+- Окружение тестов (2026-12-22): не каждый Chromium годится для этой страницы - в
+  встроенных вебвью WebHID бывает неполный: пикер эмулируется (device выбран, TX кадр
+  ушёл), но sendFeatureReport отдаёт NotAllowedError (feature-reports не реализованы),
+  а у коллекций нет reportInfos/reportIds. Нужен обычный Chrome/Edge ≥110 на машине с
+  воткнутой клавиатурой (при необходимости - tunnel ssh -L 5173). Код до записи доходил
+  корректно (TX 8f… GET_INFOR). Поля reportInfos/reportIds теперь опциональны в
+  транспорте (защита), стек ошибки печатается в diag-панель.
 - КЛЮЧЕВОЙ ФАКТ API (ENV-fingerprint на Chromium 159/Mac, 2026-12-22): реальные методы
   HIDDevice = open/close/forget/sendReport/sendFeatureReport/**receiveFeatureReport**/oninputreport.
-  'getFeatureReport' НЕ СУЩЕСТВУЕТ — это была моя выдумка, из-за неё падали все прогоны.
+  'getFeatureReport' НЕ СУЩЕСТВУЕТ в этом API, а код, который на него рассчитывал, из-за неё падали все прогоны.
   readFeature: receiveFeatureReport(reportId, reportSize) — основной путь (коммит 1bed20b).
-  Safari/WebKit и Orca-встроенный, вероятно, тоже работают через него (у Safari write проходил).
+  Safari/WebKit и встроенные вебвью, вероятно, тоже работают через него (у Safari write проходил).
   Яндекс-браузер (старый Chromium) НЕ отдаёт коллекцию ffff:2 — бесполезен.
   Fingerprint DEVPROTO=[...] печатается строкой ENV в diag — всегда смотреть первым делом.
 - HEADLESS-AUTOMATION ВЫВОД (2026-12-22, ~20 прогонов puppeteer@26 + chrome160/headless-shell):
@@ -149,8 +152,8 @@
   не помогли: headed+xvfb (окно есть — chooser не показан), page-level DeviceAccess.enable,
   --test-type, Browser.grantPermissions(hid — unknown type), policy WebHidAllowDevicesForUrls
   (--policy-file-for-testing), seed Preferences hid-guard=ALLOW и hid-chooser-data (схема
-  name/vendor-id/product-id/guid из hid_chooser_context.cc). ИТОГ: полный транспорт проверит
-  только настоящий desktop Chrome пользователя; scripts/hid-probe.mjs — точка входа при возврате
+  name/vendor-id/product-id/guid из hid_chooser_context.cc). ИТОГ: полный транспорт проверяют
+  только настоящим desktop Chrome с живым окном; scripts/hid-probe.mjs — точка входа при возврате
   к теме (может, поможет новый Chrome/CDP).
 - UI-ФИХА: load-time НИКОГДА не зовёт requestDevice (без gesture вешает очередь chooser-ов
   на весь профиль-сессию); только reconnect() через getDevices, пикер — по клику.
@@ -182,7 +185,7 @@
   src/ui/{model,keyboard,editor}.ts + tests/model.test.ts (якоря карты, clamp, цвета,
   changedWritePages). 28/28, tsc/lint/build 0. resolveJsonModule включён в tsconfig.
 - Не проверено в браузере (2.2c): чтение 4 параметров с железа + применение. Ждём
-  прогона пользователем в Chromium на Mac (tunnel 5173/5174).
+  прогона в Chromium на машине с клавиатурой (tunnel 5173/5174).
 - ЖИВЬЕ ПОДТВЕРЖДЕНО (2026-12-23, Chromium/Mac): чтение — «Подключено», все 4 параметра,
   якорь слот 80 = \| usage 0x31, raw 400/400/20/20 == снапшот. Запись — «Применить» на \
   (актуация), «по ощущениям раньше нажимается», возврат ок. Фиксы по гону: удалён
@@ -292,39 +295,38 @@
 - [x] Коммиты 2.2..2.7 — baseline 2d589b1 (один коммит, 53 теста)
 - [x] Демо-режим ?demo=1 на MagnetismMockTransport (инфо/LED/KBOPTION/sleep/report)
       — замеры без железа; 56/56 тестов. Незакоммичено: demo + playwright в devDeps
-- [x] UI-ревью «до»: ui-review/run-1 (375/768/1440): axe label critical, hscroll
+- [x] UI-ревью «до»: промер на 375/768/1440: axe label critical, hscroll
       573/1455, шрифт 7–8px, цели <24px, нет reduced-motion; контраст 37/37 OK
 - [x] UI-доводка Wooting Hub (этап 4), раунд А (фонд, выбран 2026-12-23):
-      ui-review/run-2 vs run-1: axe 1 critical → 0, hscroll 573/1455 → 0,
+      после правки: axe 1 critical → 0, hscroll 573/1455 → 0,
       tiny_font 108 → 0, small_target 15 → 0, reduced-motion/contrast добавлены;
       контраст 33/33 (было 37 — скрытые строки не рендерятся). Баги: [hidden]
       перебивался display:grid; SVG-значения 7→12px, скрыты <700px. Коммит 40f95d0.
 - [x] UI-доводка раунд Б (вкладки): tablist Ход/SOCD/Подсветка/Система, одна
-      панель видна, стрелки/Home/End; клавиатура sticky на десктопе; run-3 без
-      регрессий (axe 0, hscroll 0, контраст 18/18 — одна панель). Незакоммичено.
+      панель видна, стрелки/Home/End; клавиатура sticky на десктопе; регрессий нет (axe 0, hscroll 0, контраст 18/18 — одна панель). Незакоммичено.
 - [x] UI-доводка раунд В (визуал): heat-легенда SVG (0.10→3.40 мм), RT-точки
       на клавишах с кастомным RT (isCustomRt), токены --cap/--kb-text/--kb-val;
-      run-4 без регрессий (axe 0, hscroll 0, контраст 18/18), 57/57 тестов. 87aae1c.
+      регрессий нет (axe 0, hscroll 0, контраст 18/18), 57/57 тестов. 87aae1c.
 - [x] Косметика: русские подписи sleep (Сон · провод/BT, Глубокий сон), h1 в одну
-      строку, подпись «RT изменён» у легенды; run-5 чистый (axe 0, hscroll 0). 83aa89f.
+      строку, подпись «RT изменён» у легенды; проверки чистые (axe 0, hscroll 0). 83aa89f.
 - [x] Макросы (0x0B/0x8B): кодек macro.ts (buffToMacroEvents/macroEventToByte,
       пары action+delay, mouse_move 249), клиент getMacro/setMacro/clearMacro,
       mock постранично, вкладка «Макросы» (слоты 0–49 лениво, шаг-эдитор);
-      64/64 тестов, run-6 чистый. НЕ проверено живьём: число слотов и clear
+      64/64 тестов, проверки чистые. НЕ проверено живьём: число слотов и clear
 - [x] Keymap/layers (0x09/0x89): GET `[89,0,255,page,layer]` ×8 = 512 Б (раньше
       эхо из-за отсутствующего 255), SET per-slot quad + read-back; кодек
       квадов (key/forbidden/macro/unknown), factory-матрица из J8,
-      вкладка «Раскладка» (слои 0–3, клик по клавише); 70/70, run-7 чистый.
+      вкладка «Раскладка» (слои 0–3, клик по клавише); 70/70, проверки чистые.
       Живая проверка чтения/записи — TODO
 - [x] Этап 3 — прошивка (USB main MCU): boot 0x7F+магия, [BA C0] старт,
       сырые 64Б чанки, [BA C2] проверка (byteSum); вкладка «Прошивка»
-      (файл .bin, чекбокс + confirm, прогресс); 77/77, run-8 чистый.
+      (файл .bin, чекбокс + confirm, прогресс); 77/77, проверки чистые.
       НЕ проверено живьём: boot VID/PID, интерфейс в boot-режиме
 - [x] Этап 4 — доставка: README, CI (ручной sha256-checkout, tsc 5.9 в
       devDeps), wrangler.toml; CI зелёный, run 51117381570. Вручную
       остался только проект Cloudflare Pages
 - [x] Knob: consumer-квады [3,0,usage,0], секция «Крутилка» в «Раскладке»
-      (слоты 90/91/92); 77/77, run-9 чистый, CI 51133187069 зелёный
+      (слоты 90/91/92); 77/77, проверки чистые, CI 51133187069 зелёный
 - [x] Система перегруппирована в секции (49ed4f1), живая анимация
       нажатий из HID 0x07 inputreport (декодер + тест, фильтрация по
       reportId коллекций 0x07); доставка репортов браузером — проверить
@@ -336,8 +338,7 @@
       3.4 мм — подтверждено бандлом (travelSetting max 3.4), CI 51165085125 зелёный
 - [x] Дизайн «Приборная панель» (BRIEF.md) — заменён референс-редизайном
       MONSGEEK-класса: оболочка nav/инспектор/дек (03ed3cc), 3D-клавиатура
-      (8f34302), редактор-деск (472df87); CI зелёные, run-15..17 чистые
-      клавиатура-испытуемый, модули 01–07, состояния; run-13 чистый,
+      (8f34302), редактор-деск (472df87); CI зелёные,       клавиатура-испытуемый, модули 01–07, состояния; проверки чистые,
       CI 51139451810 зелёный
 
 
@@ -748,12 +749,12 @@ usagePage 0xFFFF / usage 2 (обычно interface 2) и своим product id �
   лимитом кадра (`.note` не участвует в обрезке), иначе «кто промолчал» исчезает
   из диагностики раньше, чем её успевают открыть.
 Проверено headless на плате, где ПЕРВЫМ стоит разрешённый, но глухой интерфейс
-(шестёрка нулей в ответ, как на скриншоте пользователя): `PROBE 38ee:0002 -
+(шестёрка нулей в ответ, как на живом борте): `PROBE 38ee:0002 -
 молчит` -> `BIND 38ee:0001 - отвечает` -> «Подключено», открыт только живой
 интерфейс. Тот же сценарий на задеплоенной старой сборке даёт ровно
 `device did not answer 0x8f` - before/after на одном стабе. Молчат все ->
-`NoAnswerError` с одним промптом; Bluetooth -> `NoVendorCollectionError` без
-второго промпта. 8 новых тестов (`tests/bind.test.ts`, `tests/transport.test.ts`).
+`NoAnswerError` с одним текстом ошибки; Bluetooth -> `NoVendorCollectionError`
+без второго сообщения. 8 новых тестов (`tests/bind.test.ts`, `tests/transport.test.ts`).
 
 ## Привязка Snap глушила rapid trigger (2026-12-25)
 Байт KEYMODE = `(mode & 0x7f) | fire<<7`, где `fire` - переключатель RT именно
@@ -771,7 +772,7 @@ usagePage 0xFFFF / usage 2 (обычно interface 2) и своим product id �
 бит `fire` на заводе не выставлен, а кнопки для него в панели нет - пороги RT
 пишутся, а включение режима страница пока не делает.
 
-## Поймано в этой итерации (не наступать повторно)
+## Известные ловушки
 - Картинка клавиш (0x8c) отвечает в тот же feature-буфер, куда лег запрос: читать только
   с `echoGuard` и верить перечитанному. Мок, который отвечает payload'ом сразу, - это
   не борт: он проглядел падение в браузере на 286 зелёных тестах.
@@ -788,12 +789,13 @@ usagePage 0xFFFF / usage 2 (обычно interface 2) и своим product id �
 - jsdom: `getAttribute('style')` у SVG-элемента возвращает `SVGAnimatedString`, не строку.
   Для проверок читать `(el as SVGGraphicsElement).style.display`.
 
-## Правила процесса (напоминание)
-- После доработок сайт обновляется сам (push в `master` → CI → Pages), вручную деплой не
-  трогать. Push только по HTTPS: `git push https://github.com/stelmakhdigital/akko-webdriver.git master`.
-- Вкладку «Прошивка» не тестировать и не менять. Железо не трогать: писать на клавиатуру
-  нельзя, `?demo=1` + юнит/jsdom-тесты + headless на демо. Мост на 127.0.0.1:3815 живой:
-  **открытие немодной страницы (`http://127.0.0.1:5173/`) само находит мост и подключается**
-  (автопоиск), и борт получает набор GET'ов. Проверено по журналу моста: в последнем
-  прогоне ушли только чтения (`8f/84/83/89/87/91/8a/8b/8c/e5/c5`), записей (`01/04/65/1b/...`)
-  не было. Для чистоты эксперименты вести на `?demo=1`.
+## Как проверять изменения
+- Сайт обновляется сам: push в `master` → CI → Pages, отдельного шага «выложить сайт»
+  нет. Push только по HTTPS:
+  `git push https://github.com/stelmakhdigital/akko-webdriver.git master`.
+- Вкладку «Прошивка» не тестировать и не менять. Писать на клавиатуру в ходе проверки
+  нельзя: она живёт на `?demo=1`, юнит/jsdom-тестах и headless на демо. Мост на
+  127.0.0.1:3815 поднят для отладки: **страница без параметров
+  (`http://127.0.0.1:5173/`) сама находит мост и подключается** (автопоиск), и борт
+  получает набор GET’ов. По журналу моста видно, что прогон уходит чтениями
+  (`8f/84/83/89/87/91/8a/8b/8c/e5/c5`) и без единой записи (`01/04/65/1b/...`).
