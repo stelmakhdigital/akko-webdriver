@@ -7,6 +7,7 @@ import {
   FACTORY_MATRIX,
   findConflicts,
   KNOB_SLOTS,
+  MATRIX_PROFILE,
   quadToBinding,
   type Binding,
 } from '../protocol/keymap'
@@ -250,9 +251,9 @@ export function createKeymapPanel(host: HTMLElement, h: KeymapHooks) {
       profileHint,
       active < 0
         ? 'Профили - четыре конфигурации в памяти клавиатуры. Активный виден после подключения.'
-        : active === 0
-          ? 'Назначения ниже читаются и пишутся в профиле 0 - он сейчас и активен.'
-          : `Активен профиль ${active}, а назначения ниже читаются и пишутся в профиле 0. Пока клавиатура отвечает профилем ${active}, эти правки на неё не влияют.`,
+        : active === MATRIX_PROFILE
+          ? `Назначения ниже читаются и пишутся в профиле ${MATRIX_PROFILE} - он сейчас и активен.`
+          : `Активен профиль ${active}, а назначения ниже читаются и пишутся в профиле ${MATRIX_PROFILE}. Пока клавиатура отвечает профилем ${active}, эти правки на неё не влияют.`,
       active > 0 ? 'warn' : 'info',
     )
   }

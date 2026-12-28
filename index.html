@@ -283,6 +283,16 @@
       .seg { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); }
       .seg button { min-height: 31px; padding: 5px 10px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: var(--t-dense); }
       .seg button[aria-pressed=true] { background: var(--surface-hover); color: var(--text); }
+      /* the running profile, as a control: digits keep a fixed hit area so an
+       * active state cannot shuffle the row, and the dot marks the one the
+       * layout editor can reach (the others are only switchable, not editable) */
+      .seg.profile-seg button { position: relative; min-width: 32px; padding: 5px 8px 9px; }
+      .seg.profile-seg button[data-editable=true]::after { content: ""; position: absolute; left: 50%; bottom: 4px; width: 3px; height: 3px; margin-left: -1.5px; border-radius: 50%; background: currentColor; opacity: .6; }
+      .profile-note { color: var(--muted); font: var(--t-meta) var(--font-mono); white-space: nowrap; }
+      .profile-note.is-ok { color: var(--ok); }
+      .profile-note.is-warn { color: var(--accent); }
+      .profile-note.is-err { color: var(--err); }
+      .profile-note.is-busy { color: var(--text); }
       [data-msg]:not(:empty), [data-status]:not(:empty) { margin-top: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-raised); color: var(--muted); font-size: var(--t-body); line-height: var(--lh-body); }
       /* semantic status lines: colour comes from setHint(), never from wording */
       [data-msg].is-ok:not(:empty), [data-status].is-ok:not(:empty) { color: var(--ok); border-color: rgba(101,211,154,.42); background: rgba(101,211,154,.09); }
@@ -507,7 +517,7 @@
       @media (max-width: 1180px) { #editor .ed-grid { grid-template-columns: minmax(0, 1fr); } #editor .switch-card { max-width: 460px; } }
       @media (max-width: 900px) { #editor .sliders-grid { grid-template-columns: minmax(0, 1fr); } }
       @media (max-width: 1080px) { .app-grid { grid-template-columns: 176px minmax(0, 1fr); gap: 16px; padding: 18px; } .topbar { padding-inline: 18px; } .statusline { padding-inline: 18px; } }
-      @media (max-width: 760px) { .deck-tools { gap: 8px 10px; } .deck-tools .btn { width: auto; } .topbar { min-height: 66px; gap: 12px; flex-wrap: wrap; } .brand { min-width: 0; font-size: var(--t-section); } .header-context { display: none; } .top-actions { margin-left: auto; } .statusline { padding-block: 7px; align-items: flex-start; flex-direction: column; gap: 6px; } .chips { width: 100%; overflow-x: auto; } .app-grid { display: block; padding: 14px; } .sidebar { position: static; margin-bottom: 18px; } .side-section { border-bottom: 0; padding-bottom: 0; } .side-label, .device-card, .side-note { display: none; } nav.tabs { display: flex; overflow-x: auto; gap: 5px; padding-bottom: 2px; min-width: 0; } nav.tabs [role=tab] { width: auto; min-width: max-content; text-align: center; } .workspace-head { display: block; } .page-subtitle { font-size: var(--t-meta); } .keyboard-stage { padding: 12px 10px; border-radius: var(--r-md); } .inspector { gap: 8px 14px; } .inspector dl { margin-left: 0; } .card { padding: 16px; border-radius: var(--r-md); } .cols, #editor .ed-grid { grid-template-columns: minmax(0, 1fr); gap: 18px; } #light .light-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; } #light .lcard + .lcard { padding-left: 0; border-left: 0; margin-left: 0; padding-top: 18px; border-top: 1px solid var(--line); } #editor .switch-card { max-width: 380px; margin: 0 auto; } #editor .sliders-grid { grid-template-columns: minmax(0, 1fr); } #keymap .remap-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } #keymap .knobrow { grid-template-columns: 1fr; } footer { padding-inline: 14px; } footer span:last-child { float: none; display: block; margin-top: 5px; } details { padding-inline: 14px; } }
+      @media (max-width: 760px) { .deck-tools { gap: 8px 10px; } .deck-tools .btn { width: auto; } .topbar { min-height: 66px; gap: 12px; flex-wrap: wrap; } .brand { min-width: 0; font-size: var(--t-section); } .header-context .profile-note:not([class*="is-"]) { display: none; } .top-actions { margin-left: auto; } .statusline { padding-block: 7px; align-items: flex-start; flex-direction: column; gap: 6px; } .chips { width: 100%; overflow-x: auto; } .app-grid { display: block; padding: 14px; } .sidebar { position: static; margin-bottom: 18px; } .side-section { border-bottom: 0; padding-bottom: 0; } .side-label, .device-card, .side-note { display: none; } nav.tabs { display: flex; overflow-x: auto; gap: 5px; padding-bottom: 2px; min-width: 0; } nav.tabs [role=tab] { width: auto; min-width: max-content; text-align: center; } .workspace-head { display: block; } .page-subtitle { font-size: var(--t-meta); } .keyboard-stage { padding: 12px 10px; border-radius: var(--r-md); } .inspector { gap: 8px 14px; } .inspector dl { margin-left: 0; } .card { padding: 16px; border-radius: var(--r-md); } .cols, #editor .ed-grid { grid-template-columns: minmax(0, 1fr); gap: 18px; } #light .light-grid { grid-template-columns: minmax(0, 1fr); gap: 20px; } #light .lcard + .lcard { padding-left: 0; border-left: 0; margin-left: 0; padding-top: 18px; border-top: 1px solid var(--line); } #editor .switch-card { max-width: 380px; margin: 0 auto; } #editor .sliders-grid { grid-template-columns: minmax(0, 1fr); } #keymap .remap-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } #keymap .knobrow { grid-template-columns: 1fr; } footer { padding-inline: 14px; } footer span:last-child { float: none; display: block; margin-top: 5px; } details { padding-inline: 14px; } }
       @media (max-width: 430px) { .topbar { padding-inline: 14px; } .top-actions { width: 100%; flex-wrap: wrap; } .top-actions .seg { flex: 0 0 auto; } .top-actions .btn { width: 100%; } .chips { flex-wrap: wrap; overflow: visible; } .chips span { flex: 0 0 auto; } #keymap .remap-grid { grid-template-columns: 1fr; } }
       @media (max-width: 700px) { .kb text.val { display: none; } }
       @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
@@ -519,7 +529,7 @@
       <header>
         <div class="topbar">
           <h1 class="brand"><b>Akko</b> 5075 V5 TMR<small>Web Driver</small></h1>
-          <div class="header-context"><span class="context-label">Профиль</span><span class="context-value" id="profile-header">Настройки клавиатуры</span></div>
+          <div class="header-context" id="profile-switch"></div>
           <div class="top-actions">
             <div class="seg" role="group" aria-label="Окраска клавиатуры"><button id="colormode" aria-pressed="false" title="Окраска: значения хода / цвета подсветки">Ход</button></div>
             <button class="btn" id="refresh" hidden>Перечитать</button>
@@ -528,7 +538,7 @@
         </div>
         <div class="statusline">
           <span id="status" aria-live="polite">Не подключено</span>
-          <div class="chips" id="chips" tabindex="0" aria-label="Состояние устройства"><span id="model">не подключено</span><span id="fw">—</span><span id="rf" hidden>—</span><span id="profile">—</span><span id="rate">—</span></div>
+          <div class="chips" id="chips" tabindex="0" aria-label="Состояние устройства"><span id="model">не подключено</span><span id="fw">—</span><span id="rf" hidden>—</span><span id="rate">—</span></div>
         </div>
       </header>
       <main class="app-grid">
@@ -547,9 +557,9 @@
           </section>
           <section class="device-card" aria-label="Состояние устройства">
             <div class="device-head"><span class="device-title">Устройство</span><i class="device-dot" id="device-dot" data-on="false" aria-hidden="true"></i></div>
-            <dl class="device-spec"><div><dt>Модель</dt><dd>5075 V5 TMR</dd></div><div><dt>Подключение</dt><dd id="devlink">ожидание</dd></div><div><dt>Карта</dt><dd><span id="keycount">—</span> на схеме</dd></div></dl>
+            <dl class="device-spec"><div><dt>Модель</dt><dd>5075 V5 TMR</dd></div><div><dt>Подключение</dt><dd id="devlink">ожидание</dd></div><div><dt>Профиль</dt><dd id="devprofile">—</dd></div><div><dt>Карта</dt><dd><span id="keycount">—</span> на схеме</dd></div></dl>
           </section>
-          <p class="side-note">Значения пишутся прямо в память клавиатуры, без промежуточных профилей.</p>
+          <p class="side-note">Ход, свет и макросы пишутся прямо в память клавиатуры, профиль меняет раскладку.</p>
           <section class="side-util">
             <button class="btn" id="snapshot" hidden>Скачать снимок JSON</button>
             <button class="btn" id="snap-import" hidden>Восстановить из снимка</button>

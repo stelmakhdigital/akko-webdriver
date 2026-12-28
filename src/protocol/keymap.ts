@@ -9,6 +9,12 @@ export type Binding =
 
 export const FACTORY_MATRIX = new Uint8Array(DEFAULT_MATRIX as number[])
 
+/** Which of the board's four profiles the matrix frames of this page address.
+ *  GET_KEYMATRIX carries a profile byte, but only profile 0 has ever been read
+ *  back and written on a live board, so that is the profile the layout editor
+ *  reaches: switching the running profile does not move the editor. */
+export const MATRIX_PROFILE = 0
+
 const MACRO_TYPES = ['repeat_times', 'on_off', 'touch_repeat'] as const
 
 /** Decode one 4-byte quad, mirroring matrixToConfigs' supported cases. */

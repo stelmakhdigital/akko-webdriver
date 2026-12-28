@@ -21,9 +21,11 @@ import { createLightPanel } from './ui/light'
 import { createSystemPanel } from './ui/system'
 import { createMacroPanel } from './ui/macro'
 import { createKeymapPanel } from './ui/keymap'
+import { createProfileSwitch } from './ui/profile'
 import { createFirmwarePanel } from './ui/firmware'
 import { createLivePresses } from './ui/live'
 import { createSnapshotPanel } from './ui/snapshot'
+import { MATRIX_PROFILE } from './protocol/keymap'
 import { buildSnapshot, diffSnapshot, parseSnapshot, sectionLabel, snapshotNote,
   SNAPSHOT_SLOTS, writeSnapshotSection, type SnapshotFile } from './protocol/snapshot'
 import type { KbOption, SleepTime } from './protocol/client'
@@ -339,6 +341,38 @@ const macro = createMacroPanel($('macro'), {
   },
 })
 
+/**
+ * Which of the four profiles the keyboard answers with. It belongs to the
+ * header because it is a fact about the device rather than a setting of one
+ * tab: the chip, the sidebar card and the block inside «Раскладка» show the same
+ * number, and a press here moves every one of them.
+ *
+ * The board answers nothing to the 0x04 write, so setActiveProfile() reads 0x84
+ * back, and only a matching read-back counts as success.
+ */
+const profileSwitch = createProfileSwitch($('profile-switch'), AkkoClient.PROFILES, {
+  ready: () => state !== null,
+  activeProfile: () => state?.profile ?? -1,
+  /** the layout editor reaches one profile only, see MATRIX_PROFILE */
+  editableProfile: () => MATRIX_PROFILE,
+  switchTo: (index) => applyProfile(index),
+})
+
+/** Point the board at another profile and put every readout in step with the
+ *  answer. Both switches come through here, so they cannot disagree. */
+async function applyProfile(index: number): Promise<void> {
+  if (!state) throw new Error('нет устройства')
+  state.profile = await state.client.setActiveProfile(index)
+  showProfile(state.profile)
+  keymapPanel.repaintProfile()
+}
+
+/** One number, shown where a person expects to find it. */
+function showProfile(n: number) {
+  $('devprofile').textContent = n >= 0 ? String(n) : '—'
+  profileSwitch.repaint()
+}
+
 const keymapPanel = createKeymapPanel($('keymap'), {
   // the layout panel points the deck at conflicts and layer differences
   focusGroup: (slots) => view.setFocus(slots && slots.length ? new Set(slots) : null),
@@ -352,12 +386,7 @@ const keymapPanel = createKeymapPanel($('keymap'), {
     return state.client.setKeyMatrixQuad(layer, slot, quad)
   },
   activeProfile: () => state?.profile ?? -1,
-  setActiveProfile: async (index) => {
-    if (!state) throw new Error('нет устройства')
-    state.profile = await state.client.setActiveProfile(index)
-    $('profile').textContent = String(state.profile)
-    keymapPanel.repaintProfile()
-  },
+  setActiveProfile: (index) => applyProfile(index),
 })
 
 const firmware = createFirmwarePanel($('firmware'), {
@@ -842,7 +871,7 @@ async function attach(kb: AkkoClient) {
     $('model').textContent = `${i.modelId} — 5075 V5 HE TMR (ry1049es)`
     $('fw').textContent = `v${i.fwVersion} · шаг ${1 / step} мм`
     const profile = await kb.getActiveProfile().catch(() => -1)
-    $('profile').textContent = profile >= 0 ? String(profile) : '—'
+    showProfile(profile)
     // the RF domain answers 0xC5 only on boards with a second firmware, and an
     // unsupported read answers nothing at all: silence here is a fact, not a bug
     const rfVersion = await kb.getRFVersion()
@@ -874,6 +903,7 @@ async function attach(kb: AkkoClient) {
       rate,
     }
     setLinked(true)
+    showProfile(profile)
     view.update(live[MagnetParam.Trigger]!, step, live[MagnetParam.RtTrigger])
     refreshFilter()
     view.setColors(picMap(pic))
@@ -1063,7 +1093,7 @@ function setLinked(on: boolean) {
   if (!on) {
     $('model').textContent = 'не подключено'
     $('fw').textContent = '—'
-    $('profile').textContent = '—'
+    showProfile(-1)
     $('rate').textContent = '—'
     $('rf').hidden = true
     view.setCalibration(null)
@@ -1141,7 +1171,7 @@ function snapshotDevice() {
   return {
     model: $('model').textContent,
     firmware: fwLine || null,
-    profile: $('profile').textContent,
+    profile: state && state.profile >= 0 ? String(state.profile) : null,
     reportRateHz: state?.rate ?? null,
     rawStep: state?.stepMult ?? 200,
   }
@@ -1199,8 +1229,8 @@ function repaintFromState() {
   if (state.light) light.show(state.light)
   view.setLightsEnabled(state.light?.type !== 'LightOff')
   system.show(state.kbOpt, state.sleep, state.rate)
+  showProfile(state.profile)
   keymapPanel.repaintProfile()
-  $('profile').textContent = state.profile >= 0 ? String(state.profile) : '—'
   refreshInspector()
   const shown = KEYMAP.find((k) => k.slot === (view.currentSlot() ?? -1))
   if (shown) editor.show(shown, state.stepMult)

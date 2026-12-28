@@ -3,6 +3,7 @@ import { applyChecksum } from './checksum'
 import { decodeLight, encodeLight, type LightSetting } from './light'
 import { decodeMacro, encodeMacro, type Macro, type MacroEvent } from './macro'
 import { buildBootFrame, buildStartFrame, buildVerifyFrame, fwByteSum, fwPacketCount, fwPayload } from './firmware'
+import { MATRIX_PROFILE } from './keymap'
 import type { FeatureTransport } from './transport'
 
 const REPORT_LEN = 64
@@ -349,13 +350,15 @@ export class AkkoClient {
       throw new Error(`sleep verify failed: ${JSON.stringify(back)}`)
   }
 
-  /** Read a whole 512-byte layer matrix: [8a, profile=0, 255, page, layer]
-   *  x8 pages. The reply is raw page data with no header/echo (first byte
-   *  is matrix data, often 0), so acceptZero is required. */
+  /** Read a whole 512-byte layer matrix: [8a, profile, 255, page, layer]
+   *  x8 pages, in MATRIX_PROFILE - the only profile this frame has been
+   *  verified against on a live board. The reply is raw page data with no
+   *  header/echo (first byte is matrix data, often 0), so acceptZero is
+   *  required. */
   async getKeyMatrix(layer: number): Promise<Uint8Array> {
     const out = new Uint8Array(512)
     for (let page = 0; page < 8; page++) {
-      const req = new Uint8Array([0, 255, page, layer])
+      const req = new Uint8Array([MATRIX_PROFILE, 255, page, layer])
       const r = await this.command(CMD.GET_KEYMATRIX, req, Checksum.BIT7, { acceptZero: true })
       out.set(r.subarray(0, 64), page * 64)
     }
