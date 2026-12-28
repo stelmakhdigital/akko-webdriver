@@ -454,8 +454,9 @@ export async function writeSnapshotSection(
     // read-back check and stop a restore the user did not ask to stop
     const bytes = new Uint8Array(SNAPSHOT_SLOTS * 3)
     bytes.set(new Uint8Array(snap.picture).subarray(0, PICTURE_SLOTS * 3))
-    await t.client.setLightPicBytes(bytes, opts)
-    t.pic = await t.client.getLightPicBytes()
+    // the verified read-back the write returns is the board's state; a second
+    // read right after the write could come back stale through the radio relay
+    t.pic = await t.client.setLightPicBytes(bytes, opts)
     return true
   }
 

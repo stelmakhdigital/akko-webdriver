@@ -25,7 +25,7 @@ describe('light codec (mirror of official get/setLightSetting)', () => {
     const s = decodeLight(capture('GET_LEDPARAM'))!
     expect(s).toMatchObject({
       type: 'LightAlwaysOn',
-      speed: 1, // MAXSPEED(3) - byte2(2)
+      speed: 2, // MAXSPEED(4) - byte2(2)
       bright: 4,
       option: 0,
       dazzle: false,
@@ -194,5 +194,84 @@ describe('user picture per-key colour (0x8c / 0x0c)', () => {
     pic[1] = 0x34
     pic[2] = 0x56
     expect(decodeLightPic(pic, 4)[0]).toEqual({ slot: 0, rgb: 0x123456 })
+  })
+
+  it('writes only the pages it was asked for', async () => {
+    const { c, t } = await setup()
+    const pic = new Uint8Array(128 * 3)
+    pic[0] = 0x11 // page 0
+    pic[5 * 56] = 0x22 // page 5 - not requested
+    await c.setLightPicBytes(pic, { settleMs: 1, pages: [0] })
+    const sets = t.sent.filter((f) => f[0] === 0x0c)
+    expect(sets.map((f) => f[3])).toEqual([0])
+    expect((await c.getLightPicBytes())[5 * 56]).toBe(0) // page 5 stayed untouched
+  })
+
+  it('a stale base outside the touched page cannot wipe a key', async () => {
+    // Field symptom: board all red, fill key A blue, then fill key B from a
+    // cache that never learned about A -> A silently reverted to red. A byte
+    // that is not written cannot be corrupted: pages that are not touched stay
+    // as the board has them, however wrong the caller's buffer is there.
+    const { c } = await setup()
+    const red = new Uint8Array(128 * 3)
+    red.fill(0xff, 0, 378) // whole board red (slot 0 red lives in page 0)
+    await c.setLightPicBytes(red, { settleMs: 1 })
+    // stale cache (forgot red everywhere), patched at slot 40 only - page 2
+    const stale = new Uint8Array(128 * 3)
+    stale[40 * 3 + 2] = 0xff
+    await c.setLightPicBytes(stale, { settleMs: 1, pages: [2] })
+    const back = await c.getLightPicBytes()
+    expect(back[0]).toBe(0xff) // slot 0 survived the stale buffer
+    expect(back[40 * 3 + 2]).toBe(0xff) // and the new key landed
+  })
+
+  it('returns the verified board state, not the caller buffer', async () => {
+    const { c } = await setup()
+    const red = new Uint8Array(128 * 3)
+    red.fill(0xff, 0, 378)
+    await c.setLightPicBytes(red, { settleMs: 1 })
+    const stale = new Uint8Array(128 * 3)
+    stale[40 * 3 + 2] = 0xff
+    const back = await c.setLightPicBytes(stale, { settleMs: 1, pages: [2] })
+    expect(back[0]).toBe(0xff) // board truth, not the zeros the caller passed
+    expect(back[40 * 3 + 2]).toBe(0xff)
+  })
+
+  it('two adjacent fills in a row keep both keys', async () => {
+    // the exact user flow: red board, paint slot 5 blue, paint slot 6 blue.
+    // Each fill writes only its touched pages and keeps the verified read-back
+    // as the base for the next one, so the first blue key must still be blue.
+    const { c } = await setup()
+    const paint = async (pic: Uint8Array, slot: number, rgb: number) => {
+      const pages = new Set<number>()
+      pic[slot * 3] = (rgb >> 16) & 0xff
+      pic[slot * 3 + 1] = (rgb >> 8) & 0xff
+      pic[slot * 3 + 2] = rgb & 0xff
+      pages.add(Math.floor((slot * 3) / 56))
+      pages.add(Math.floor((slot * 3 + 2) / 56))
+      return c.setLightPicBytes(pic, { settleMs: 1, pages: [...pages] })
+    }
+    let pic: Uint8Array = new Uint8Array(128 * 3)
+    pic.fill(0xff, 0, 378) // all red
+    pic = await paint(pic, 5, 0x0000ff)
+    pic = await paint(pic, 6, 0x0000ff) // adjacent - same page 0
+    const back = await c.getLightPicBytes()
+    expect([...back.slice(5 * 3, 5 * 3 + 3)]).toEqual([0x00, 0x00, 0xff])
+    expect([...back.slice(6 * 3, 6 * 3 + 3)]).toEqual([0x00, 0x00, 0xff])
+    expect([...back.slice(7 * 3, 7 * 3 + 3)]).toEqual([0xff, 0xff, 0xff]) // a neighbour that was not painted
+  })
+
+  it('a slot straddling a page boundary touches both pages', async () => {
+    const { c } = await setup()
+    const pic = new Uint8Array(128 * 3)
+    // slot 18: bytes 54..56 -> page 0 holds 54/55, page 1 holds 56
+    const pages = new Set([Math.floor((18 * 3) / 56), Math.floor((18 * 3 + 2) / 56)])
+    expect([...pages].sort()).toEqual([0, 1])
+    pic[18 * 3] = 0x0f
+    pic[18 * 3 + 1] = 0x0e
+    pic[18 * 3 + 2] = 0x0d
+    await c.setLightPicBytes(pic, { settleMs: 1, pages: [...pages] })
+    const back = await c.getLightPicBytes()
+    expect([...back.slice(54, 57)]).toEqual([0x0f, 0x0e, 0x0d])
   })
 })

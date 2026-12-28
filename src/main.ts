@@ -252,16 +252,25 @@ const socd = createSocdPanel($('socd'), {
 /** Rewrite the stored colour of a group of keys, then believe the read-back. */
 async function writePic(slots: readonly number[], rgb: number) {
   if (!state) throw new Error('нет устройства')
-  const pic = state.pic ? new Uint8Array(state.pic) : new Uint8Array(128 * 3)
+  // a base we never read must come from the board, not from zeros: a zero
+  // base would silently paint every key we did not touch this time black
+  if (!state.pic) state.pic = await state.client.getLightPicBytes()
+  const pic = new Uint8Array(state.pic)
+  const pages = new Set<number>()
   for (const slot of slots) {
     pic[slot * 3] = (rgb >> 16) & 0xff
     pic[slot * 3 + 1] = (rgb >> 8) & 0xff
     pic[slot * 3 + 2] = rgb & 0xff
+    // a slot's three bytes can straddle a page boundary (56 is not a multiple of 3)
+    pages.add(Math.floor((slot * 3) / 56))
+    pages.add(Math.floor((slot * 3 + 2) / 56))
   }
-  await state.client.setLightPicBytes(pic)
-  // verify inside setLightPicBytes already threw if the bytes differ; keep the
-  // board's answer as the painted state either way
-  state.pic = await state.client.getLightPicBytes()
+  // only the touched pages go back to the board: keys outside them cannot be
+  // lost to a stale base. The verified read-back setLightPicBytes returns (it
+  // matches what was written or it threw) becomes our local state -- reading
+  // again right after the write is one more chance to pull a stale buffer
+  // through the 2.4G relay, and a stale copy is what erased the previous key
+  state.pic = await state.client.setLightPicBytes(pic, { pages: [...pages] })
   view.setColors(picMap(state.pic))
 }
 

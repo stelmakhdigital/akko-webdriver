@@ -212,20 +212,34 @@ export class AkkoClient {
   }
 
   /** Write the user picture (0x0c): family _setLightPic header
-   *  [0c, layer, 255, page, size, sizeHi] + 56 B at byte 8, 7 frames,
-   *  checksum BIT7; size = 56 except the last page (378-56*6=42, hi=1 —
-   *  126-key layout byte count, sent verbatim by the official app). Then
-   *  read-back verify of the whole 128*3 store (picture beyond 378 B reads 0). */
+   *  [0c, layer, 255, page, size, sizeHi] + 56 B at byte 8, checksum BIT7;
+   *  size = 56 except the last page (378-56*6=42, hi=1 — 126-key layout byte
+   *  count, sent verbatim by the official app).
+   *
+   *  `pages` restricts the write to the given byte pages (0..6). Painting a few
+   *  keys does not need 126 keys resent from a cache: a byte that is not
+   *  written cannot be corrupted by a stale cache or a lagging read-back.
+   *  Verification compares the pages we just wrote only — the caller's buffer
+   *  may legitimately hold other values elsewhere.
+   *
+   *  Returns the read-back that passed verification (the full 128*3 store).
+   *  That is the only value the caller may keep as the board's state: reading
+   *  again right after a successful write is another chance to pull a stale
+   *  buffer through the 2.4G relay, and a stale copy is what silently erased
+   *  the previously painted key on the next fill. */
   async setLightPicBytes(
     bytes: Uint8Array,
-    { layer = 0, settleMs = 60 }: { layer?: number; settleMs?: number } = {},
-  ): Promise<void> {
+    { layer = 0, settleMs = 60, pages }: { layer?: number; settleMs?: number; pages?: readonly number[] } = {},
+  ): Promise<Uint8Array> {
     if (bytes.length !== 128 * 3) throw new Error('user picture must be 128*3 bytes')
+    const list = [...(pages ?? [0, 1, 2, 3, 4, 5, 6])].sort((a, b) => a - b)
+    for (const p of list)
+      if (!Number.isInteger(p) || p < 0 || p > 6) throw new Error(`picture page ${p} out of range 0..6`)
     const f = new Uint8Array(REPORT_LEN)
     f[0] = CMD.SET_USERPIC
     f[1] = layer
     f[2] = 255
-    for (let p = 0; p < 7; p++) {
+    for (const p of list) {
       f[3] = p
       f[4] = p === 6 ? 42 : 56
       f[5] = p === 6 ? 1 : 0
@@ -236,17 +250,20 @@ export class AkkoClient {
       await new Promise((s) => setTimeout(s, settleMs))
     }
     // the store lands in flash: read it back a few times before blaming the write
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; ; attempt++) {
       await new Promise((s) => setTimeout(s, settleMs))
       const back = await this.getLightPicBytes(layer)
-      const bad = Math.min(bytes.length, PICTURE_BYTES)
       let first = -1
-      for (let i = 0; i < bad; i++)
-        if (back[i] !== bytes[i]) {
-          first = i
-          break
-        }
-      if (first < 0) return
+      for (const p of list) {
+        const hi = Math.min(p * 56 + (p === 6 ? 42 : 56), PICTURE_BYTES)
+        for (let i = p * 56; i < hi; i++)
+          if (back[i] !== bytes[i]) {
+            first = i
+            break
+          }
+        if (first >= 0) break
+      }
+      if (first < 0) return back
       if (attempt === 2) throw new LightPicMismatch(first, back[first]!, bytes[first]!)
     }
   }

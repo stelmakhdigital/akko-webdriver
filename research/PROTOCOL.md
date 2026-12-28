@@ -159,14 +159,15 @@ SET (even) / GET (=SET|0x80 или +0x80):
 **Цепочка наследования J8 (модель 3800): `J8 → i (ca6eb213.js) → t (295b1b1f.js)`** —
 зеркалить надо семейство t+i, НЕ базовый класс 0b4a2403.js (это ДРУГОЕ семейство;
 первая версия light.ts была снята с него и содержала неверные константы).
-Семейные константы J8: **MAXSPEED=3** (i), **DAZZLE=7, NORMAL=8** (i),
+Семейные константы J8: **MAXSPEED=4** (унаследован от t; i/J8 не переопределяют;
+3 — только у `u0 extends i`, ry5088_k0026), **DAZZLE=7, NORMAL=8** (i),
 LightList — объект t на **26 эффектов** (0 LightOff, 1 AlwaysOn, 2 Breath, 3 Neon,
 4 Wave, 5 Ripple, 6 Raindrop, 7 Snake, 8 PressAction, 9 Converage, 10 SineWave,
 11 Kaleidoscope, 12 LineWave, **13 UserPicture**, 14 Laser, 15 CircleWave, 16 Dazzing,
 17 RainDown, 18 Meteor, 19 PressActionOff, 20 MusicFollow3, 21 ScreenColor,
 22 MusicFollow2, 23 Train, 24 FireWorks, 25 UserColor).
 - GET-ответ: данные с байта 1 (cmd-эхо в [0]); ЧКЗ в GET отсутствует.
-  [1]=эффект, [2]=MAXSPEED(3)-speed, [3]=bright, [4]=option<<4|mode, [5..7]=RGB.
+  [1]=эффект, [2]=MAXSPEED(4)-speed, [3]=bright, [4]=option<<4|mode, [5..7]=RGB.
 - mode (младший ниббл [4]): **7=DAZZLE, 8=NORMAL** — RGB как есть; при 0..6 цвет
   ЗАМЕНИТЬ на COMMONCOLOR[mode] класса i: {0:red,1:green,2:blue,3:0xFFCC00,
   4:0x7700FF,5:0xFFFF00,6:white} (кроме MusicFollow2/3 — там RGB как есть и

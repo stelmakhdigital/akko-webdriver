@@ -1,8 +1,10 @@
 /** RGB lighting for the RY5088 family (FEA_CMD_SET/GET_LEDPARAM 0x07/0x87,
  *  user picture 0x0c/0x8c). Mirrors setLightSetting/getLightSetting/_setLightPic
  *  of the 295b1b1f class `t` with the ca6eb213 class `i` overrides that our
- *  J8 model (id 3800) actually inherits: MAXSPEED=3, DAZZLE=7, NORMAL=8,
- *  26-entry LightList and the per-model lightLayout (`ge`) driving the UI. */
+ *  J8 model (id 3800) actually inherits: DAZZLE=7, NORMAL=8,
+ *  26-entry LightList and the per-model lightLayout (`ge`) driving the UI.
+ *  MAXSPEED is the class `t` value (4): class `i` does NOT override it —
+ *  the 3 belongs to `u0 extends i` (ry5088_k0026), a different model. */
 
 /** Wire effect index (t.LightList, 26 entries). */
 export const LIGHT_EFFECTS = [
@@ -15,8 +17,8 @@ export const LIGHT_EFFECTS = [
 ] as const
 export type LightEffect = (typeof LIGHT_EFFECTS)[number]
 
-/** Class `i` MAXSPEED for our model. */
-export const LIGHT_MAX_SPEED = 3
+/** Class `t` MAXSPEED, which class `i` and our J8 inherit unchanged. */
+export const LIGHT_MAX_SPEED = 4
 /** Class `i` mode nibbles: 7 = dazzle, 8 = solid rgb (0..6 = palette colour). */
 const MODE_DAZZLE = 7
 const MODE_NORMAL = 8
