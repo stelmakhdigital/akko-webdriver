@@ -532,3 +532,87 @@ describe('choosing without a second prompt', () => {
     }
   })
 })
+
+/** Receiver semantics (38ee:0000, live-verified 2026-12-26 with public/probe.html):
+ *  the feature interface answers F7 with link status, routes on F6, and hands
+ *  over the buffered board answer only after FC. Reads without the dance get
+ *  the request buffer back - the zeros that looked like a dead interface. */
+class FakeReceiver {
+  vendorId = 0x38ee
+  productId = 0x0000
+  opened = false
+  collections = [collections.vendorFeature]
+  sent: Uint8Array[] = []
+  canSend = true
+  canRead = true
+  routed = false
+  request?: Uint8Array
+  reply = new Uint8Array(64)
+  async open() {
+    this.opened = true
+  }
+  async close() {
+    this.opened = false
+  }
+  async sendFeatureReport(_id: number, data: BufferSource) {
+    const f = new Uint8Array(data as ArrayBuffer)
+    this.sent.push(f)
+    if (f[0] === 0xf6 && f[1] === 10) this.routed = true
+    else if (f[0] === 0xf7) {
+      const s = new Uint8Array(64)
+      s[0] = this.canRead ? 1 : 0
+      s[1] = 86 // battery
+      s[3] = this.canRead ? 0 : 1 // keyboard online
+      s[5] = this.canSend ? 1 : 0
+      s[6] = 1
+      this.reply = s
+    } else if (f[0] === 0xfc && this.request) {
+      const r = new Uint8Array(64)
+      r[0] = this.request[0] ?? 0x8f
+      r.set([0xd8, 0x0e], 1) // model_id 3800 - the board's answer, relayed
+      this.reply = r
+    } else {
+      this.request = f
+      this.reply = new Uint8Array(64) // the buffer still holds the request
+    }
+  }
+  async getFeatureReport() {
+    const withId = new Uint8Array(65)
+    withId.set(this.reply, 1)
+    return new DataView(withId.buffer)
+  }
+}
+
+describe('2.4G receiver relay (38ee:0000)', () => {
+  const infor = () => {
+    const f = new Uint8Array(64)
+    f[0] = 0x8f
+    f[7] = 0x70
+    return f
+  }
+
+  it('sendFeature gates on F7 and routes the relay with F6 before the command', async () => {
+    const dev = new FakeReceiver()
+    const t = await WebHidTransport.fromDevice(dev as unknown as HIDDevice)
+    await t.sendFeature(infor())
+    expect(dev.sent.map((f) => f[0]!.toString(16))).toEqual(['f7', 'f6', '8f'])
+    expect(dev.routed).toBe(true)
+  })
+
+  it('readFeature gates on F7, asks with FC, and returns the board answer', async () => {
+    const dev = new FakeReceiver()
+    const t = await WebHidTransport.fromDevice(dev as unknown as HIDDevice)
+    await t.sendFeature(infor())
+    const r = await t.readFeature()
+    expect(dev.sent.slice(3).map((f) => f[0]!.toString(16))).toEqual(['f7', 'fc'])
+    expect(r[0]).toBe(0x8f)
+    expect(r[1]).toBe(0xd8) // model 3800, not the echo of our request
+  })
+
+  it('a silent relay (keyboard off / another channel) is an error, not a fake bind', async () => {
+    const dev = new FakeReceiver()
+    dev.canSend = false
+    const t = await WebHidTransport.fromDevice(dev as unknown as HIDDevice)
+    await expect(t.sendFeature(infor())).rejects.toThrow(/dongle/)
+  })
+})

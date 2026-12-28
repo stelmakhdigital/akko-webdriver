@@ -153,8 +153,9 @@ export class NoAnswerError extends Error {
     const ids = devs.map((d) => deviceLabel(d)).join(', ')
     super(
       `Клавиатура молчит на всех ${devs.length} интерфейсах (${where || 'нет ни одного'}). ` +
-        'Команда дошла, ответа нет. Если это приёмник 2.4 ГГц - переключите клавиатуру в режим 2.4G ' +
-        'и проверьте, что она сопряжена с этим приёмником; по Bluetooth служебного канала нет вовсе.',
+        'Команда дошла, ответа нет. Если это приёмник 2.4 ГГц — клавиатура не с ним: разбудите её ' +
+        '(нажмите пару клавиш), переключите в режим 2.4G и проверьте сопряжение с этим приёмником; ' +
+        'между машинами KVM должен стоять на той, где браузер. По Bluetooth служебного канала нет вовсе.',
     )
     this.name = 'NoAnswerError'
     this.short = `Клавиатура не ответила ни на одном интерфейсе (${ids || 'нет ни одного'})`
@@ -169,6 +170,17 @@ export class WebHidTransport implements FeatureTransport {
 
   get device(): HIDDevice {
     return this.dev
+  }
+
+  /** The 2.4 GHz receiver (38ee:0000) is not the keyboard: the configuration
+   *  protocol lives in the board, and the receiver relays it over the radio.
+   *  The official client (Akko Cloud, Dongle class) gates every write on an
+   *  F7 status (canSend), routes the relay with F6, and before picking up the
+   *  answer re-checks F7 (canRead) and sends FC. Without that dance the
+   *  receiver takes the request into its own buffer and answers with zeros
+   *  forever - which is exactly what looked like a dead interface. */
+  private get isDongle(): boolean {
+    return this.dev.vendorId === 0x38ee && this.dev.productId === 0x0000
   }
 
   /** Other interfaces of the same board, opened for input.
@@ -360,6 +372,18 @@ export class WebHidTransport implements FeatureTransport {
   }
 
   async sendFeature(data: Uint8Array): Promise<void> {
+    if (this.isDongle) {
+      if (!(await this.dongleGate((s) => s.canSend)))
+        throw new Error(
+          'dongle: приёмник не пропускает команду к клавиатуре (F7 canSend=false) — разбудите клавиатуру, проверьте режим 2.4G и сопряжение с этим приёмником',
+        )
+      await this.rawSend(dongleFrame(DONGLE_ROUTE, 10))
+      await sleep(DONGLE_WAIT)
+    }
+    await this.rawSend(data)
+  }
+
+  private async rawSend(data: Uint8Array): Promise<void> {
     await this.dev.sendFeatureReport(this.reportId(), data as BufferSource)
   }
 
@@ -370,6 +394,15 @@ export class WebHidTransport implements FeatureTransport {
    *     for an input report (some stacks surface the answer via the input
    *     endpoint / receiveReport instead). */
   async readFeature(): Promise<Uint8Array> {
+    if (this.isDongle) {
+      if (!(await this.dongleGate((s) => s.canRead)))
+        throw new Error(
+          'dongle: клавиатура не отдаёт ответ (F7 canRead=false) — скорее всего уснула в момент команды',
+        )
+      // FC says "take the answer"; without it the buffer keeps the request
+      await this.rawSend(dongleFrame(DONGLE_READ_OK))
+      await sleep(DONGLE_WAIT)
+    }
     const getter = this.dev.receiveFeatureReport ?? this.dev.getFeatureReport
     if (typeof getter === 'function') {
       const view = await getter.call(this.dev, this.reportId(), this.reportSize())
@@ -404,6 +437,34 @@ export class WebHidTransport implements FeatureTransport {
     if (b.length === 65 && b[0] === 0) b = b.subarray(1)
     if (b.length < 64) throw new Error(`short feature report (${b.length}B)`)
     return b.slice(0, 64)
+  }
+
+  /** F7 status, decoded exactly like the official Dongle class decodes it:
+   *  d[0]==1 canRead, d[3]==0 keyboard online, d[5]==1 canSend, d[1] battery. */
+  private async dongleStatus(): Promise<{ canRead: boolean; canSend: boolean } | null> {
+    try {
+      await this.rawSend(dongleFrame(DONGLE_STATUS))
+      await sleep(50)
+      const getter = this.dev.receiveFeatureReport ?? this.dev.getFeatureReport
+      if (typeof getter !== 'function') return null
+      const view = await getter.call(this.dev, this.reportId(), this.reportSize())
+      if (!view) return null
+      const o = this.normalize(view)
+      return { canRead: o[0] === 1, canSend: o[5] === 1 }
+    } catch {
+      return null // a stack that cannot answer F7 gates nothing; the caller retries
+    }
+  }
+
+  /** Radio round trips take time: ask F7 up to five times, like the official
+   *  client does, before letting a command through or picking an answer up. */
+  private async dongleGate(check: (s: { canRead: boolean; canSend: boolean }) => boolean): Promise<boolean> {
+    for (let i = 0; i < 5; i++) {
+      await sleep(DONGLE_WAIT)
+      const s = await this.dongleStatus()
+      if (s && check(s)) return true
+    }
+    return false
   }
 
   async close(): Promise<void> {
@@ -444,6 +505,23 @@ export const hex = (b: Uint8Array): string =>
 /** vid:pid of an interface, the shortest thing that tells two of them apart. */
 export const deviceLabel = (dev: HIDDevice) =>
   `${dev.vendorId.toString(16).padStart(4, '0')}:${dev.productId.toString(16).padStart(4, '0')}`
+
+// Receiver relay commands (official Akko Cloud Dongle class; verified on the
+// live 38ee:0000 dongle 2026-12-26, see public/probe.html git history).
+const DONGLE_ROUTE = 0xf6 // [0xF6, 10] route the relay to the keyboard (5=mouse, 13=off)
+const DONGLE_STATUS = 0xf7 // [0xF7] link status
+const DONGLE_READ_OK = 0xfc // [0xFC] "give me the buffered answer"
+const DONGLE_WAIT = 100 // official re-checks F7 every 100 ms, five tries
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** Relay frames carry a BIT7 checksum too - the shape the live dongle was
+ *  seen answering, and harmless to stacks that ignore it. */
+const dongleFrame = (cmd: number, param = 0): Uint8Array => {
+  const f = new Uint8Array(64)
+  f[0] = cmd
+  f[1] = param
+  f[7] = (0xff - ((cmd + param) & 0xff)) & 0xff
+  return f
+}
 
 /** What an interface claims to carry, compact: usagePage:usage/reportIds. */
 export const collSummary = (dev: HIDDevice) =>
