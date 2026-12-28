@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebHID dongle probe — Akko 2.4G</title>
+<style>
+  body { background:#0c0d0f; color:#d7d9dd; font:14px/1.5 -apple-system, system-ui, sans-serif; margin:0; padding:24px; }
+  h1 { font-size:18px; margin:0 0 4px; color:#f5a623; }
+  .sub { color:#8a8f98; margin-bottom:16px; }
+  button { background:#f5a623; color:#141414; border:0; border-radius:8px; padding:10px 18px; font-weight:600; font-size:14px; cursor:pointer; }
+  button[disabled] { opacity:.5; cursor:default; }
+  #copy { background:#24262b; color:#d7d9dd; margin-left:8px; }
+  #out { background:#141518; border:1px solid #24262b; border-radius:8px; padding:12px; margin-top:16px;
+         font:12px/1.45 ui-monospace, Menlo, monospace; white-space:pre-wrap; word-break:break-all; min-height:120px; }
+  ol { color:#8a8f98; padding-left:20px; }
+</style>
+</head>
+<body>
+<h1>WebHID dongle probe</h1>
+<div class="sub">
+  Только чтение: шлёт GET_INFOR (0x8F) и 10 раз перечитывает ответ, как официальный драйвер.
+  Перед запуском: KVM переключён на этот компьютер, клавиатура в режиме 2.4G и разбужена (нажать пару клавиш).
+</div>
+<button id="run">Запустить пробник</button><button id="copy" hidden>Скопировать вывод</button>
+<ol>
+  <li>Нажми «Запустить» и выбери устройство в окне браузера (Akko Keyboard / 3bee:0000).</li>
+  <li>Дождись конца лога, нажми «Скопировать вывод», пришли текст в чат.</li>
+</ol>
+<div id="out">—</div>
+<script>
+const log = (m) => { const el = document.getElementById('out'); el.textContent += '\n' + m; };
+const hex = (b, n = 64) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('').slice(0, n * 2);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function inforFrame() {
+  const f = new Uint8Array(64);
+  f[0] = 0x8f;
+  f[7] = (0xff - (f.slice(0, 7).reduce((a, b) => a + b, 0) & 0xff)) & 0xff;
+  return f;
+}
+
+function featureId(dev) {
+  for (const c of dev.collections || [])
+    for (const r of c.reportInfos || [])
+      if (r.type === 'feature') return r.reportId;
+  return 0;
+}
+
+async function probeDevice(dev) {
+  const id = `${dev.vendorId.toString(16)}:${dev.productId.toString(16)}`;
+  log(`\n=== ${id} "${dev.productName}"`);
+  log(`    gfr=${typeof dev.getFeatureReport} recvfr=${typeof dev.receiveFeatureReport}`);
+  log('    collections: ' + JSON.stringify((dev.collections || []).map((c) => ({
+    up: c.usagePage?.toString(16), u: c.usage?.toString(16),
+    ids: c.reportIds, ri: (c.reportInfos || []).map((r) => r.type + ':' + r.reportId + ':' + r.reportSize),
+  }))));
+  const rid = featureId(dev);
+  try { await dev.open(); } catch (e) { log('    open: ' + e.message + ' (пробуем как есть)'); }
+  const req = inforFrame();
+  for (let i = 0; i < 10; i++) {
+    try { await dev.sendFeatureReport(rid, req); }
+    catch (e) { log(`  try${i} SET(id=${rid}): ${e.name}: ${e.message}`); break; }
+    await sleep(100);
+    try {
+      const getter = dev.receiveFeatureReport ?? dev.getFeatureReport;
+      const v = await getter.call(dev, rid, 64);
+      if (!v) { log(`  try${i}: пусто (undefined)`); continue; }
+      const b = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+      let note = '';
+      if ([...b].every((x) => x === 0) || (b.length === 65 && [...b.subarray(1)].every((x) => x === 0))) note = '  <- нули';
+      else if (hex(b.subarray(0, 8)) === hex(req)) note = '  <- ЭХО запроса';
+      else note = '  <- ОТВЕТ?';
+      log(`  try${i} GET(id=${rid}, ${b.length}B): ${hex(b.slice(0, 24))}${note}`);
+      if (note.includes('ОТВЕТ')) break;
+    } catch (e) { log(`  try${i} GET(id=${rid}): ${e.name}: ${e.message}`); }
+    await sleep(100);
+  }
+}
+
+document.getElementById('run').onclick = async () => {
+  const btn = document.getElementById('run');
+  btn.disabled = true;
+  document.getElementById('out').textContent = 'UA: ' + navigator.userAgent;
+  try {
+    let devs = (await navigator.hid.getDevices()).filter((d) => [0x3bee, 0x38ee, 0x3151].includes(d.vendorId));
+    if (!devs.length) devs = await navigator.hid.requestDevice({ filters: [{ vendorId: 0x3bee }, { vendorId: 0x38ee }, { vendorId: 0x3151 }] });
+    if (!devs.length) devs = await navigator.hid.requestDevice({ filters: [] });
+    log('выбрано устройств: ' + devs.length);
+    for (const d of devs) await probeDevice(d);
+    log('\nготово');
+  } catch (e) {
+    log('ERR: ' + (e.stack || e.message));
+  } finally {
+    btn.disabled = false;
+    document.getElementById('copy').hidden = false;
+  }
+};
+document.getElementById('copy').onclick = async () => {
+  await navigator.clipboard.writeText(document.getElementById('out').textContent);
+  document.getElementById('copy').textContent = 'Скопировано ✓';
+};
+</script>
+</body>
+</html>
