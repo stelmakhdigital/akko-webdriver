@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WebHID dongle probe v2 — Akko 2.4G</title>
+<title>WebHID dongle probe v3 — relay dance (F6/F7/FC)</title>
 <style>
   body { background:#0c0d0f; color:#d7d9dd; font:14px/1.5 -apple-system, system-ui, sans-serif; margin:0; padding:24px; }
   h1 { font-size:18px; margin:0 0 4px; color:#f5a623; }
@@ -14,67 +14,93 @@
   #phase { margin-top:12px; font-size:16px; font-weight:700; color:#f5a623; min-height:24px; }
   #out { background:#141518; border:1px solid #24262b; border-radius:8px; padding:12px; margin-top:8px;
          font:12px/1.45 ui-monospace, Menlo, monospace; white-space:pre-wrap; word-break:break-all; min-height:120px; }
-  ol { color:#8a8f98; padding-left:20px; }
 </style>
 </head>
 <body>
-<h1>WebHID dongle probe v2</h1>
+<h1>WebHID dongle probe v3 — радио-реле F6/F7/FC</h1>
 <div class="sub">
-  KVM на этом компьютере, клавиатура в 2.4G. Запусти, выбери приёмник — дальше всё само,
-  но на фазе «ЖМИ КЛАВИШИ» реально жми любые клавиши 4 секунды.
+  Клавиатура в 2.4G, KVM на этом компьютере. Пробует официальный танец приёмника:
+  F7(статус) → F6(подключить реле к клавиатуре) → команда → F7 → FC(забрать ответ) → чтение.
+  Команды только read-only (GET_INFOR, GET_PROFILE).
 </div>
-<button id="run">Запустить пробник</button><button id="copy" hidden>Скопировать вывод</button>
+<button id="run">Запустить</button><button id="copy" hidden>Скопировать вывод</button>
 <div id="phase"></div>
 <div id="out">—</div>
 <script>
 const $ = (id) => document.getElementById(id);
 const t0 = Date.now();
-const log = (m) => { const el = $('out'); el.textContent += `\n[${((Date.now() - t0) / 1000).toFixed(1)}s] ${m}`; };
+const log = (m) => { $('out').textContent += `\n[${((Date.now() - t0) / 1000).toFixed(1)}s] ${m}`; };
 const hex = (b, n = 64) => [...b].map((x) => x.toString(16).padStart(2, '0')).join('').slice(0, n * 2);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const phase = (m) => { $('phase').textContent = m; log('--- ' + m); };
+const INTERVAL = 10;
 
-function frame(cmd) {
+function f7frame() { const f = new Uint8Array(64); f[0] = 0xf7; f[7] = (0xff - 0xf7) & 0xff; return f; }
+function feaFrame(cmd) {
   const f = new Uint8Array(64);
   f[0] = cmd;
   f[7] = (0xff - (f.slice(0, 7).reduce((a, b) => a + b, 0) & 0xff)) & 0xff;
   return f;
 }
 
-const openCmd = async (dev, label, cmd, polls = 20, gap = 150) => {
-  const rid = 0;
-  phase(`${label}: feature 0x${cmd.toString(16)}`);
-  try { await dev.sendFeatureReport(rid, frame(cmd)); }
-  catch (e) { log(`  SET: ${e.name}: ${e.message}`); return; }
-  for (let i = 0; i < polls; i++) {
-    await sleep(gap);
-    try {
-      const v = await (dev.receiveFeatureReport ?? dev.getFeatureReport)?.call(dev, rid, 64);
-      if (!v) { log('  GET: пусто'); continue; }
-      const b = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
-      const data = b.length === 65 ? b.subarray(1) : b;
-      let note = 'ОТВЕТ?';
-      if ([...data].every((x) => x === 0)) note = 'нули';
-      else if (hex(data.subarray(0, 8)) === hex(frame(cmd))) note = 'эхо';
-      if (note !== 'нули') log(`  GET#${i}: ${hex(data.subarray(0, 24))}  <- ${note}`);
-      if (note === 'ОТВЕТ?') return;
-    } catch (e) { log(`  GET#${i}: ${e.name}: ${e.message}`); return; }
+class Dongle {
+  constructor(dev) { this.dev = dev; }
+  async send(frame) {
+    try { await this.dev.sendFeatureReport(0, frame); return true; }
+    catch (e) { log(`  SET(0x${frame[0].toString(16)}): ${e.name}: ${e.message}`); return false; }
   }
-  log('  итого: ответов нет');
-};
-
-async function probeDevice(dev, tag) {
-  const id = `${dev.vendorId.toString(16)}:${dev.productId.toString(16)}`;
-  phase(`устройство ${id} "${dev.productName}"`);
-  try { await dev.open(); } catch (e) { log('  open: ' + e.message); }
-  await openCmd(dev, tag, 0x8f);            // GET_INFOR
-  await openCmd(dev, tag, 0xf7);            // dongle 24G status (из официального клиента)
-  phase(`${tag}: OUTPUT-путь (sendReport + слушать input)`);
-  try {
-    await dev.sendReport(0, frame(0x8f));
-    log('  sendReport(0) — ок, жду input 2 с');
-    await sleep(2000);
-  } catch (e) { log(`  sendReport(0): ${e.name}: ${e.message}`); }
+  async read() {
+    const g = this.dev.receiveFeatureReport ?? this.dev.getFeatureReport;
+    const v = await g.call(this.dev, 0, 64);
+    if (!v) return null;
+    const b = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+    return b.length === 65 ? b.subarray(1) : b;
+  }
+  async xfer(frame) { if (!await this.send(frame)) return null; await sleep(50); try { return await this.read(); } catch (e) { log(`  GET(0x${frame[0].toString(16)}): ${e.message}`); return null; } }
+  // F7 статус, декодирован как в официальном клиенте
+  async status(label = 'F7') {
+    const o = await this.xfer(f7frame());
+    if (!o) return null;
+    const kb = { canRead: o[0] === 1, battery: o[1], online: o[3] === 0, canSend: o[5] === 1, kind: o[6] };
+    log(`  ${label}: raw=${hex(o.subarray(0, 12))}  kb{canRead:${kb.canRead}, batt:${kb.battery}, online:${kb.online}, canSend:${kb.canSend}, kind:${kb.kind}}`);
+    return kb;
+  }
+  async selectKb() {
+    const f = new Uint8Array(64); f[0] = 0xf6; f[1] = 10; f[7] = (0xff - ((0xf6 + 10) & 0xff)) & 0xff;
+    return this.send(f); // ответ у F6 не читаем, как в официальном
+  }
+  async release() {
+    const f = new Uint8Array(64); f[0] = 0xf6; f[1] = 13; f[7] = (0xff - ((0xf6 + 13) & 0xff)) & 0xff;
+    return this.send(f);
+  }
+  async command(cmd) {
+    phase(`dongle: GET 0x${cmd.toString(16)}`);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      let ready = false;
+      for (let i = 0; i < 5 && !ready; i++) {
+        await sleep(100);
+        const st = await this.status('F7(pre-send)');
+        if (st?.canSend) { await this.selectKb(); await sleep(50); ready = true; }
+      }
+      if (!ready) { log('  реле не дало canSend'); continue; }
+      if (!await this.send(feaFrame(cmd))) continue;
+      for (let i = 0; i < 5; i++) {
+        await sleep(100);
+        const st = await this.status('F7(pre-read)');
+        if (!st?.canRead) continue;
+        const fc = new Uint8Array(64); fc[0] = 0xfc; fc[7] = (0xff - 0xfc) & 0xff;
+        if (!await this.send(fc)) break;
+        await sleep(50);
+        try {
+          const r = await this.read();
+          if (r && r[0] !== 0) { log(`  ОТВЕТ 0x${cmd.toString(16)}: ${hex(r.subarray(0, 32))}`); return r; }
+          log('  FC -> нули, повторяю');
+        } catch (e) { log(`  FC -> GET: ${e.message}`); }
+      }
+    }
+    log(`  0x${cmd.toString(16)}: ответа нет`);
+    return null;
+  }
 }
 
 $('run').onclick = async () => {
@@ -83,19 +109,21 @@ $('run').onclick = async () => {
   try {
     let devs = (await navigator.hid.getDevices()).filter((d) => [0x3bee, 0x38ee, 0x3151].includes(d.vendorId));
     if (!devs.length) devs = await navigator.hid.requestDevice({ filters: [{ vendorId: 0x3bee }, { vendorId: 0x38ee }, { vendorId: 0x3151 }] });
-    log('выбрано интерфейсов: ' + devs.length + ' [' + devs.map((d) => d.productName).join(', ') + ']');
-    // слушатели вешаем ДО фазы нажатий: она и есть проверка, куда летят клавиши
-    for (let i = 0; i < devs.length; i++) {
-      try { await devs[i].open(); } catch { /* уже открыт */ }
-      devs[i].addEventListener('inputreport', (e) => {
-        const b = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength);
-        log(`  INPUT IF${i} id=${e.reportId}: ${hex(b.subarray(0, 16))}`);
-      });
+    const dev = devs.find((d) => (d.collections || []).some((c) => c.usagePage === 0xffff && c.usage === 2)) ?? devs[0];
+    log('интерфейсов: ' + devs.length + ', рабочий: ' + devs.indexOf(dev));
+    try { await dev.open(); } catch { /* уже открыт */ }
+    const dg = new Dongle(dev);
+    const st = await dg.status('F7(старт)');
+    if (!st) throw new Error('F7 не отвечает');
+    if (!st.online) log('  внимание: клавиатура офлайн по данным приёмника');
+    const infor = await dg.command(0x8f);           // GET_INFOR: ждём model_id (у провода 0x0ED8)
+    if (infor) {
+      const dv = new DataView(infor.buffer, infor.byteOffset, infor.byteLength);
+      log(`  model_id = 0x${dv.getUint32(1, true).toString(16)} (проводной capture: 0xed8)`);
+      await dg.command(0x84);                        // GET_PROFILE
     }
-    // фаза нажатий: слушаем, куда в реальности прилетают клавиши
-    phase('ЖМИ КЛАВИШИ (4 секунды)');
-    await sleep(4000);
-    for (let i = 0; i < devs.length; i++) await probeDevice(devs[i], `IF${i}`);
+    await dg.release();
+    log('  реле отпущено (F6 13)');
     log('\nготово');
   } catch (e) {
     log('ERR: ' + (e.stack || e.message));
