@@ -1,13 +1,31 @@
 import DEFAULT_MATRIX from '../device/default-matrix.json'
+import DEFAULT_FN_MATRIX from '../device/default-fn-matrix.json'
+import DEFAULT_FN_MAC_MATRIX from '../device/default-fn-mac-matrix.json'
+
+export type KeySystem = 'win' | 'mac' | 'ios' | 'android'
+
+/** FN commands use a different system numbering from KBOPTION. */
+export function fnSystemCode(system: KeySystem): number {
+  switch (system) {
+    case 'win': return 0
+    case 'mac': return 1
+    case 'android': return 2
+    case 'ios': return 3
+    default: throw new Error(`unknown FN system ${String(system)}`)
+  }
+}
 
 export type Binding =
   | { type: 'key'; usage: number }
   | { type: 'consumer'; usage: number }
-  | { type: 'forbidden' }
+  | { type: 'forbidden'; rawQuad?: [number, number, number, number] }
   | { type: 'macro'; macroType: 'repeat_times' | 'on_off' | 'touch_repeat'; macroIndex: number }
   | { type: 'unknown'; quad: [number, number, number, number] }
 
 export const FACTORY_MATRIX = new Uint8Array(DEFAULT_MATRIX as number[])
+/** Official J8 FN defaults; these are mock/editor data, not a live factory-read claim. */
+export const FACTORY_FN_MATRIX = new Uint8Array(DEFAULT_FN_MATRIX as number[])
+export const FACTORY_FN_MAC_MATRIX = new Uint8Array(DEFAULT_FN_MAC_MATRIX as number[])
 
 /** Which of the board's four profiles the matrix frames of this page address.
  *  GET_KEYMATRIX carries a profile byte, but only profile 0 has ever been read
@@ -19,9 +37,12 @@ const MACRO_TYPES = ['repeat_times', 'on_off', 'touch_repeat'] as const
 
 /** Decode one 4-byte quad, mirroring matrixToConfigs' supported cases. */
 export function quadToBinding(q: readonly [number, number, number, number]): Binding {
-  if ((q[0] === 0 && q[1] === 0 && q[2] === 0 && q[3] === 0) || (q[0] === 0 && q[1] === 0 && q[2] === 3 && q[3] === 0))
+  if (q[0] === 0 && q[1] === 0 && q[2] === 0 && q[3] === 0)
     return { type: 'forbidden' }
-  if (q[0] === 9)
+  if ((q[0] === 0 && q[1] === 0 && q[2] === 3 && q[3] === 0) ||
+      (q[0] === 255 && q[1] === 255 && q[2] === 255 && q[3] === 255))
+    return { type: 'forbidden', rawQuad: [q[0], q[1], q[2], q[3]] }
+  if (q[0] === 9 && (q[1] === 0 || q[1] === 1 || q[1] === 2) && q[3] === 0)
     return {
       type: 'macro',
       macroType: MACRO_TYPES[q[1]] ?? 'repeat_times',
@@ -35,7 +56,7 @@ export function quadToBinding(q: readonly [number, number, number, number]): Bin
 export function bindingToQuad(b: Binding): [number, number, number, number] {
   switch (b.type) {
     case 'forbidden':
-      return [0, 0, 0, 0]
+      return b.rawQuad ? [...b.rawQuad] : [0, 0, 0, 0]
     case 'macro':
       return [9, MACRO_TYPES.indexOf(b.macroType), b.macroIndex, 0]
     case 'key':

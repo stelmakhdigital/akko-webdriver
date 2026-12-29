@@ -310,6 +310,7 @@ const system = createSystemPanel($('system'), {
     await state.client.setKbOption(o)
     state.kbOpt = await state.client.getKbOption()
     system.show(state.kbOpt)
+    keymapPanel.repaintProfile()
   },
   setSleep: async (s) => {
     if (!state) throw new Error('нет устройства')
@@ -394,8 +395,18 @@ const keymapPanel = createKeymapPanel($('keymap'), {
     if (!state) throw new Error('нет устройства')
     return state.client.setKeyMatrixQuad(layer, slot, quad)
   },
+  loadFn: (fnIndex, system) => {
+    if (!state) throw new Error('нет устройства')
+    return state.client.getFnKeyMatrix(fnIndex, system)
+  },
+  applyFn: (fnIndex, system, slot, quad) => {
+    if (!state) throw new Error('нет устройства')
+    return state.client.setFnKeyMatrixQuad(fnIndex, slot, quad, { system })
+  },
   activeProfile: () => state?.profile ?? -1,
   setActiveProfile: (index) => applyProfile(index),
+  activeSystem: () => state?.kbOpt?.system,
+  activeFnIndex: () => state?.kbOpt?.fnIndex,
 })
 
 const firmware = createFirmwarePanel($('firmware'), {
@@ -1114,6 +1125,7 @@ function setLinked(on: boolean) {
 function onDeviceLost() {
   if (!state) return
   state = null
+  keymapPanel.repaintProfile()
   bridgeTransport = null
   keyboardReportUnsubscribe?.()
   keyboardReportUnsubscribe = null

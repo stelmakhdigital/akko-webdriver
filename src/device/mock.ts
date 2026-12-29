@@ -1,5 +1,13 @@
 import type { FeatureTransport } from '../protocol/transport'
-import { FACTORY_MATRIX } from '../protocol/keymap'
+import {
+  FACTORY_MATRIX,
+  FACTORY_FN_MATRIX,
+  FACTORY_FN_MAC_MATRIX,
+  type KeySystem,
+} from '../protocol/keymap'
+
+const FN_SYSTEMS = ['win', 'mac', 'android', 'ios'] as const
+const KBOPTION_SYSTEMS = ['win', 'mac', 'ios', 'android'] as const
 
 /** Replays recorded captures (research/captures/*.hex). One response queue
  *  per command byte; missing entries answer an all-zero report. */
@@ -55,6 +63,8 @@ export class MagnetismMockTransport implements FeatureTransport {
   private macroPages = new Map<number, Uint8Array[]>()
   /** layer matrices, seeded from the factory matrix */
   private keyMatrices = new Map<number, Uint8Array>()
+  /** FN matrices are independent for every (fnIndex, system) context. */
+  private fnKeyMatrices = new Map<string, Uint8Array>()
   /** 0x04: the profile the board is running */
   private profile = 0
   /** travel calibration: armed by 0x1e, measured values land in parameter 254 */
@@ -78,6 +88,13 @@ export class MagnetismMockTransport implements FeatureTransport {
   }
 
   constructor(private slots = 128) {}
+
+  /** Seed the physical KBOPTION system using its own (not FN) numbering. */
+  setInitialSystem(system: KeySystem): void {
+    const code = KBOPTION_SYSTEMS.indexOf(system)
+    if (code < 0) throw new Error(`unknown KBOPTION system ${String(system)}`)
+    this.kbOpt[1] = code
+  }
 
   /** seed initial storage values (u16 per slot; ignored for 1-byte params) */
   setInitial(param: number, values: Uint16Array): void {
@@ -130,6 +147,7 @@ export class MagnetismMockTransport implements FeatureTransport {
     this.rateEnum = 0
     this.macroPages.clear()
     this.keyMatrices.clear()
+    this.fnKeyMatrices.clear()
     this.profile = 0
     this.armCalibration(false)
   }
@@ -172,7 +190,8 @@ export class MagnetismMockTransport implements FeatureTransport {
       return
     }
     if (data[0] === 0x09) {
-      this.kbOpt.set(data.subarray(1, 6), 1)
+      // SET_KBOPTION does not write the physical system byte.
+      this.kbOpt.set(data.subarray(2, 6), 2)
       return
     }
     if (data[0] === 0x11) {
@@ -194,6 +213,12 @@ export class MagnetismMockTransport implements FeatureTransport {
       // keymatrix quad: [0a, layer, slot, 0, 0, last, seq, 0, q0..q3]
       const m = this.keyMatrix(data[1]!)
       m.set(data.subarray(8, 12), data[2]! * 4)
+      return
+    }
+    if (data[0] === 0x10) {
+      // FN quad: [10, fnSystem, fnIndex, slot, 0, 0, 0, checksum, q0..q3]
+      const system = FN_SYSTEMS[data[1]!]
+      if (system) this.fnKeyMatrix(data[2]!, system).set(data.subarray(8, 12), data[3]! * 4)
       return
     }
     if (data[0] !== 0x65) {
@@ -225,6 +250,16 @@ export class MagnetismMockTransport implements FeatureTransport {
     return m
   }
 
+  private fnKeyMatrix(fnIndex: number, system: KeySystem): Uint8Array {
+    const key = `${fnIndex}:${system}`
+    let m = this.fnKeyMatrices.get(key)
+    if (!m) {
+      m = (system === 'mac' ? FACTORY_FN_MAC_MATRIX : FACTORY_FN_MATRIX).slice()
+      this.fnKeyMatrices.set(key, m)
+    }
+    return m
+  }
+
   async readFeature(): Promise<Uint8Array> {
     return this.queue.shift() ?? new Uint8Array(64)
   }
@@ -233,7 +268,7 @@ export class MagnetismMockTransport implements FeatureTransport {
    *  second command sent before the first is read still gets its own reply
    *  (mirrors the device, which answers requests in order). */
   private queueReply(data: Uint8Array): void {
-    const GETS = [0xe5, 0x8f, 0x84, 0x87, 0x89, 0x91, 0x8a, 0x8b, 0x83, 0x8c, 0xc5]
+    const GETS = [0xe5, 0x8f, 0x84, 0x87, 0x89, 0x91, 0x8a, 0x8b, 0x83, 0x8c, 0x90, 0xc5]
     if (!GETS.includes(data[0]!)) return
     if (this.echoReads > 0) {
       this.echoReads--
@@ -280,6 +315,12 @@ export class MagnetismMockTransport implements FeatureTransport {
     if (req[0] === 0x8a) {
       // keymatrix page: request [8a, 0, 255, page, layer] -> raw page data
       out.set(this.keyMatrix(req[4]!).subarray(req[3]! * 64, req[3]! * 64 + 64))
+    }
+    if (req[0] === 0x90) {
+      // FN page: request [90, fnSystem, fnIndex, 255, page] -> raw page data
+      const system = FN_SYSTEMS[req[1]!]
+      if (system)
+        out.set(this.fnKeyMatrix(req[2]!, system).subarray(req[4]! * 64, req[4]! * 64 + 64))
     }
     if (req[0] === 0x8b) {
       // macro page: request [8b, slot, page], chunk at offset 0

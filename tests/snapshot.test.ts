@@ -279,6 +279,14 @@ describe('snapshot diff', () => {
     expect(rate.rows).toEqual([{ what: 'Частота', from: '1000 Гц', to: '8000 Гц' }])
   })
 
+  it('renders an unknown KBOPTION system as неизвестна', () => {
+    const snap = mag()
+    const board = fullBoard()
+    snap.kbOption = { ...board.kbOpt!, system: undefined }
+    const rows = section(diffSnapshot(snap, board, label), 'kboption')!.rows
+    expect(rows).toContainEqual({ what: 'Система', from: 'win', to: 'неизвестна' })
+  })
+
   it('explains where the file came from when the step differs', () => {
     const snap = mag()
     snap.takenAt = '2026-12-20T08:30:00.000Z'

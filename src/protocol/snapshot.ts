@@ -276,7 +276,7 @@ const OPTION_LABELS: Record<keyof KbOption, string> = {
 
 const optionText = (o: KbOption) =>
   [
-    [OPTION_LABELS.system, o.system],
+    [OPTION_LABELS.system, o.system ?? 'неизвестна'],
     [OPTION_LABELS.fnIndex, String(o.fnIndex)],
     [OPTION_LABELS.winLock, o.winLock ? 'вкл' : 'выкл'],
     [OPTION_LABELS.rtStabMs, `${o.rtStabMs} мс`],

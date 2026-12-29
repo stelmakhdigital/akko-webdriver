@@ -3,10 +3,20 @@ import { applyChecksum } from './checksum'
 import { decodeLight, encodeLight, type LightSetting } from './light'
 import { decodeMacro, encodeMacro, type Macro, type MacroEvent } from './macro'
 import { buildBootFrame, buildStartFrame, buildVerifyFrame, fwByteSum, fwPacketCount, fwPayload } from './firmware'
-import { MATRIX_PROFILE } from './keymap'
+import { MATRIX_PROFILE, fnSystemCode, type KeySystem } from './keymap'
 import type { FeatureTransport } from './transport'
 
 const REPORT_LEN = 64
+
+function validateFnIndex(fnIndex: number): void {
+  if (!Number.isInteger(fnIndex) || fnIndex < 0 || fnIndex > 1)
+    throw new Error(`fnIndex ${fnIndex} out of range 0..1`)
+}
+
+function validateFnSlot(slot: number): void {
+  if (!Number.isInteger(slot) || slot < 0 || slot > 127)
+    throw new Error(`slot ${slot} out of range 0..127`)
+}
 
 /** parameter 254 is read over the same four 64-byte pages as the travel params */
 const MAGNET_CAL_PAGES = 4
@@ -24,7 +34,7 @@ function magnetismReportFrame(on: boolean): Uint8Array {
 export const REPORT_RATES = [8000, 4000, 2000, 1000, 500, 250, 125] as const
 
 export interface KbOption {
-  system: 'win' | 'mac' | 'ios' | 'android'
+  system: KeySystem | undefined
   fnIndex: number
   /** Win-key lock (official 防误触开关) */
   winLock: boolean
@@ -303,7 +313,7 @@ export class AkkoClient {
   async getKbOption(): Promise<KbOption> {
     const r = await this.command(CMD.GET_KBOPTION)
     return {
-      system: (['win', 'mac', 'ios', 'android'] as const)[r[1]!] ?? 'win',
+      system: (['win', 'mac', 'ios', 'android'] as const)[r[1]!] ?? undefined,
       fnIndex: r[2]!,
       winLock: r[3]! !== 0,
       rtStabMs: r[4]! > 5 ? 0 : r[4]! * 25,
@@ -399,6 +409,49 @@ export class AkkoClient {
     const got = back.subarray(slot * 4, slot * 4 + 4)
     if (!quad.every((b, i) => got[i] === b))
       throw new Error(`keymatrix verify failed at slot ${slot}: got [${[...got]}] want [${[...quad]}]`)
+  }
+
+  /** Read one of the two J8 FN layers in an explicit system context. Each
+   *  reply is raw page data, including a legitimate all-zero page. */
+  async getFnKeyMatrix(fnIndex: number, system: KeySystem): Promise<Uint8Array> {
+    validateFnIndex(fnIndex)
+    const systemCode = fnSystemCode(system)
+    const out = new Uint8Array(512)
+    for (let page = 0; page < 8; page++) {
+      const req = new Uint8Array([systemCode, fnIndex, 255, page])
+      const r = await this.command(CMD.GET_FN, req, Checksum.BIT7, { acceptZero: true })
+      out.set(r.subarray(0, 64), page * 64)
+    }
+    return out
+  }
+
+  /** Write one FN slot quad in the requested system context, then read that
+   *  same context back. There is deliberately no full-matrix SET_FN path. */
+  async setFnKeyMatrixQuad(
+    fnIndex: number,
+    slot: number,
+    quad: readonly [number, number, number, number],
+    opts: { system: KeySystem; settleMs?: number },
+  ): Promise<void> {
+    validateFnIndex(fnIndex)
+    validateFnSlot(slot)
+    if (!opts?.system) throw new Error('system is required for an FN write')
+    const system = opts.system
+    const systemCode = fnSystemCode(system)
+    const f = new Uint8Array(REPORT_LEN)
+    f[0] = CMD.SET_FN
+    f[1] = systemCode
+    f[2] = fnIndex
+    f[3] = slot
+    // Single-quad SET_FN has no last flag in byte 5.
+    f.set(quad, 8)
+    applyChecksum(f, Checksum.BIT7)
+    await this.t.sendFeature(f)
+    await new Promise((r) => setTimeout(r, opts.settleMs ?? 30))
+    const back = await this.getFnKeyMatrix(fnIndex, system)
+    const got = back.subarray(slot * 4, slot * 4 + 4)
+    if (!quad.every((b, i) => got[i] === b))
+      throw new Error(`fnkeymatrix verify failed at slot ${slot}: got [${[...got]}] want [${[...quad]}]`)
   }
 
   /** Send the SET_BOOTLOADER magic (55 AA 55 AA). The device re-enumerates

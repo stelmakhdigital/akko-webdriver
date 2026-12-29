@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bindingToQuad, decodeKeymap, FACTORY_MATRIX, quadToBinding } from '../src/protocol/keymap'
+import { bindingLabel, bindingToQuad, decodeKeymap, FACTORY_MATRIX, quadToBinding } from '../src/protocol/keymap'
 import { AkkoClient } from '../src/protocol/client'
 import { MagnetismMockTransport } from '../src/device/mock'
 
@@ -7,7 +7,6 @@ describe('keymap quads (matrixToConfigs / configToMatrix)', () => {
   it('decodes plain keys, forbidden and macros', () => {
     expect(quadToBinding([0, 0, 41, 0])).toEqual({ type: 'key', usage: 41 })
     expect(quadToBinding([0, 0, 0, 0])).toEqual({ type: 'forbidden' })
-    expect(quadToBinding([0, 0, 3, 0])).toEqual({ type: 'forbidden' })
     expect(quadToBinding([9, 2, 7, 0])).toEqual({ type: 'macro', macroType: 'touch_repeat', macroIndex: 7 })
     expect(quadToBinding([1, 0, 0, 0])).toEqual({ type: 'unknown', quad: [1, 0, 0, 0] })
     expect(quadToBinding([0, 4, 30, 0])).toEqual({ type: 'unknown', quad: [0, 4, 30, 0] }) // combo with skey: not plain
@@ -23,6 +22,63 @@ describe('keymap quads (matrixToConfigs / configToMatrix)', () => {
       { type: 'consumer' as const, usage: 232 },
     ])
       expect(quadToBinding(bindingToQuad(b))).toEqual(b)
+  })
+
+  it('preserves raw forbidden quads without changing their label', () => {
+    for (const quad of [[0, 0, 3, 0], [255, 255, 255, 255]] as Array<[number, number, number, number]>) {
+      const binding = quadToBinding(quad)
+      expect(binding).toEqual({ type: 'forbidden', rawQuad: quad })
+      expect(bindingLabel(binding)).toBe('Отключена')
+      expect(bindingToQuad(binding)).toEqual(quad)
+    }
+    expect(quadToBinding([0, 0, 0, 0])).toEqual({ type: 'forbidden' })
+    expect(bindingToQuad({ type: 'forbidden' })).toEqual([0, 0, 0, 0])
+  })
+
+  it('only decodes canonical macro quads', () => {
+    const macroTypes = ['repeat_times', 'on_off', 'touch_repeat'] as const
+    macroTypes.forEach((macroType, q1) => {
+      const quad: [number, number, number, number] = [9, q1, 7, 0]
+      const binding = quadToBinding(quad)
+      expect(binding).toEqual({ type: 'macro', macroType, macroIndex: 7 })
+      expect(bindingToQuad(binding)).toEqual(quad)
+    })
+    for (const quad of [[9, 3, 7, 0], [9, 0, 7, 1]] as Array<[number, number, number, number]>) {
+      const binding = quadToBinding(quad)
+      expect(binding).toEqual({ type: 'unknown', quad })
+      expect(bindingToQuad(binding)).toEqual(quad)
+    }
+  })
+
+  it('uses the J8 factory matrix anchors', () => {
+    expect(FACTORY_MATRIX).toHaveLength(512)
+    const anchors: Array<[number, [number, number, number, number]]> = [
+      [78, [0, 0, 76, 0]],
+      [84, [0, 0, 0, 0]],
+      [85, [0, 0, 74, 0]],
+      [86, [0, 0, 75, 0]],
+      [87, [0, 0, 78, 0]],
+      [88, [0, 0, 77, 0]],
+      [92, [10, 14, 0, 0]],
+      [96, [13, 2, 1, 0]],
+      [97, [13, 2, 2, 0]],
+    ]
+    for (const [slot, quad] of anchors)
+      expect(Array.from(FACTORY_MATRIX.subarray(slot * 4, slot * 4 + 4))).toEqual(quad)
+  })
+
+  it('keeps raw special quads lossless', () => {
+    const quads: Array<[number, number, number, number]> = [
+      [10, 14, 0, 0],
+      [13, 2, 1, 0],
+      [8, 0, 4, 7],
+      [14, 0, 9, 0],
+    ]
+    for (const quad of quads) {
+      const binding = quadToBinding(quad)
+      expect(binding).toEqual({ type: 'unknown', quad })
+      expect(bindingToQuad(binding)).toEqual(quad)
+    }
   })
 
   it('diffs against the factory matrix', () => {

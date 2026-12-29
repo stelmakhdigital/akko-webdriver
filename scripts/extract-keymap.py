@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract src/device/keymap.json for Akko 5075 V5 HE TMR (model id 3800).
+"""Extract the J8 factory matrix and keymap for Akko 5075 V5 HE TMR (model id 3800).
 
 Magnetic slot index == raw quad index in the official `defaultMatrix` of
 device class J8 (research/akko-cloud-v4/app/dist/js/ca6eb213.js), because the
@@ -13,7 +13,12 @@ Quad encoding (hidToMatrix/matrixToHid in index.291e3a00.js):
   [13,2,1/2,0]   -> LEDBIRINC/LEDBIRDEC (LED brightness +/-)
 Geometry: SVG <g id="#Keycode"><rect ...> from 4791d641.js.
 """
-import json, re
+import argparse, json, re
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--write-keymap', action='store_true',
+                    help='also rewrite src/device/keymap.json (off by default)')
+args = parser.parse_args()
 
 JS = 'research/akko-cloud-v4/app/dist/js/'
 
@@ -107,7 +112,14 @@ for slot, q in enumerate(quads):
     keys.append({'slot': slot, **r, **g})
 
 missing = [k['key'] for k in keys if k['x'] is None]
-json.dump(keys, open('src/device/keymap.json', 'w'), ensure_ascii=False, indent=1)
-print(f'keymap.json: {len(keys)} slots, geometry matched {len(keys) - len(missing)}')
+with open('src/device/default-matrix.json', 'w') as f:
+    json.dump(flat, f)
+print(f'default-matrix.json: {len(flat)} bytes from J8.defaultMatrix')
+if args.write_keymap:
+    with open('src/device/keymap.json', 'w') as f:
+        json.dump(keys, f, ensure_ascii=False, indent=1)
+    print(f'keymap.json: {len(keys)} slots, geometry matched {len(keys) - len(missing)}')
+else:
+    print('keymap.json: unchanged (pass --write-keymap to regenerate)')
 if missing:
     print('no geometry (special keys):', missing)

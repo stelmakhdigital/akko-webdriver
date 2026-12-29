@@ -57,6 +57,12 @@ describe('system settings (KBOPTION / sleep / report rate)', () => {
     expect(o).toEqual({ system: 'mac', fnIndex: 2, winLock: true, rtStabMs: 75, wasdSwap: true })
   })
 
+  it('returns undefined for an unknown KBOPTION system byte', async () => {
+    const { t, c } = setup()
+    t.opt = [255, 0, 0, 0, 0]
+    expect((await c.getKbOption()).system).toBeUndefined()
+  })
+
   it('rtStab raw >5 decodes as 0 (official quirk)', async () => {
     const { t, c } = setup()
     t.opt = [0, 0, 0, 9, 0]
