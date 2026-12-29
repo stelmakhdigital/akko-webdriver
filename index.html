@@ -423,7 +423,7 @@
       #calib .sw-todo::before { background: #4a2323; }
       #calib .sw-part::before { background: #8a5a2a; }
       #calib .sw-done::before { background: #2c7f57; }
-      #keymap .profilebox { display: flex; align-items: end; gap: 8px; margin-bottom: 2px; }
+      #keymap .profilebox { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; margin-bottom: 2px; min-width: 0; max-width: 100%; }
       #keymap .profilerow { display: flex; align-items: end; flex-wrap: wrap; gap: 8px 10px; margin: 0 0 6px; }
       #keymap .profilerow .fld { margin: 0; max-width: 220px; }
       #keymap .profilerow button { min-height: 34px; padding: 6px 11px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface-raised); color: var(--text); font-size: var(--t-dense); }
@@ -495,7 +495,7 @@
       #macro .moverow-inputs { display: flex; align-items: center; gap: 6px; }
       #macro .moverow-inputs input { width: 78px; min-width: 78px; }
       #keymap .remap-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 18px; } #keymap .remap-card { display: flex; flex-direction: column; gap: 9px; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-raised); } #keymap .remap-card h3 { margin: 0; }
-      #keymap .remap-card button { margin-top: auto; } #keymap .layerrow { display: flex; align-items: end; gap: 12px; } #keymap .knobrow { display: grid; grid-template-columns: minmax(0, 1fr) 140px minmax(0, 1fr) auto; grid-column-gap: 10px; align-items: center; gap: 10px; margin-bottom: 7px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-raised); font-size: var(--t-dense); }
+      #keymap .remap-card button { margin-top: auto; } #keymap .layerrow { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; } #keymap .knobrow { display: grid; grid-template-columns: minmax(0, 1fr) 140px minmax(0, 1fr) auto; grid-column-gap: 10px; align-items: center; gap: 10px; margin-bottom: 7px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-raised); font-size: var(--t-dense); }
       #keymap .knobrow button { grid-column: 4; justify-self: start; }
       #system .chkrow { display: grid; gap: 5px; margin-bottom: 14px; }
       #keymap .audit { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
